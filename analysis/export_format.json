@@ -1,0 +1,26 @@
+{
+  "_note": "Seçilen yorum (28 Kas): dosya ve sütun adları api/db/001_schema.sql tablolarına göre. C10'un kesin biçimi 'DolabımAI C# API Uçları' 5. bölümünde; o bölüm gelince yalnız bu dosya güncellenir. Anahtar: iç ad, değer: CSV sütunu.",
+  "files": {
+    "participants": {"file": "participants.csv", "columns": {
+      "id": "id", "is_team": "is_team", "is_persona": "is_persona"}},
+    "comparison_sessions": {"file": "comparison_sessions.csv", "columns": {
+      "id": "id", "user_id": "user_id", "created_at": "created_at"}},
+    "comparisons": {"file": "comparisons.csv", "columns": {
+      "id": "id", "session_id": "session_id", "sequence_no": "sequence_no", "left_method_id": "left_method_id",
+      "rule_outfit": "rule_outfit", "learned_outfit": "learned_outfit", "accessories": "accessories",
+      "result_id": "result_id", "learned_pick_mode_id": "learned_pick_mode_id", "final_outfit": "final_outfit",
+      "created_at": "created_at", "selected_at": "selected_at", "completed_at": "completed_at"}},
+    "outfit_changes": {"file": "outfit_changes.csv", "columns": {
+      "id": "id", "comparison_id": "comparison_id", "order_no": "order_no", "category_id": "category_id",
+      "method_id": "method_id", "old_item_id": "old_item_id", "new_item_id": "new_item_id",
+      "created_at": "created_at"}},
+    "methods": {"file": "methods.csv", "columns": {"id": "id", "value": "value"}},
+    "categories": {"file": "categories.csv", "columns": {"id": "id", "value": "value"}},
+    "learned_pick_modes": {"file": "learned_pick_modes.csv", "columns": {
+      "id": "id", "value": "value", "is_random": "is_random"}},
+    "result_statuses": {"file": "result_statuses.csv", "columns": {
+      "id": "id", "value": "value", "result_key": "result_key", "selected": "selected",
+      "acceptance": "acceptance", "in_preference_analysis": "in_preference_analysis",
+      "in_acceptance_analysis": "in_acceptance_analysis"}}
+  }
+}
