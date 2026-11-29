@@ -349,6 +349,22 @@ yeniden eğitilir.
 (`contracts/examples/`, A3 PR #6). Sözleşme değişirse bu kopyalar da güncellenir.
 Ayrıntılar [E7 rapor notunda](docs/E7-notes.md).
 
+## E9 davranışı
+
+`analysis/` C10'un dışa aktarmasını (klasör ya da `.zip`) okuyup tercih oranı, kabul oranı,
+değişiklik sayısı, kaçıncı çiftte kabul ve öğrenme eğrisini hesaplar. "Tüm kartlar" ve
+"yalnızca model" ayrı raporlanır; HICBIRI kabul oranına girmez (T-45); ekip ve persona
+hesapları varsayılan olarak çıkarılır. Pilot izlemesi için tek kart oranı da raporlanır.
+Şu an iskelettir ve **yalnız sahte veriyle** denenmiştir.
+
+```bash
+python -m analysis.fake                                         # SAHTE dışa aktarma → data/analysis/sahte_export
+python -m analysis.report --input data/analysis/sahte_export    # özet CSV + grafik → data/analysis/
+```
+
+Dosya ve sütun adları [export_format.json](analysis/export_format.json) dosyasındadır;
+C10'un kesin biçimi gelince yalnız bu dosya değişir. Ayrıntılar [E9 rapor notunda](docs/E9-notes.md).
+
 ## E10 davranışı
 
 **Sonuçlar sentetiktir; gerçek kullanıcı verisi değildir.**
@@ -370,5 +386,5 @@ vardır. İlk profil `notr_koyu`; kalan dört profil persona kartları kesinleş
 Geliştirme durumu, test sonuçları, uygulama kararları ve bekleyen işler
 [E1 rapor notunda](docs/E1-notes.md), [E2 rapor notunda](docs/E2-notes.md),
 [E3 rapor notunda](docs/E3-notes.md), [E4 rapor notunda](docs/E4-notes.md),
-[E5 rapor notunda](docs/E5-notes.md), [E6 rapor notunda](docs/E6-notes.md), [E7 rapor notunda](docs/E7-notes.md) ve
-[E10 rapor notunda](docs/E10-notes.md) tutulur.
+[E5 rapor notunda](docs/E5-notes.md), [E6 rapor notunda](docs/E6-notes.md), [E7 rapor notunda](docs/E7-notes.md),
+[E9 rapor notunda](docs/E9-notes.md) ve [E10 rapor notunda](docs/E10-notes.md) tutulur.

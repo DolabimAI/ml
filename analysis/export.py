@@ -1,0 +1,175 @@
+"""E9: C10 dışa aktarmasını (klasör ya da .zip) okuyup karşılaştırma kayıtlarına çevirir.
+
+Dosya ve sütun adları yalnız `export_format.json`'dadır. Liste tablolarının id'leri koda
+çevrilir; sonuç bayrakları (tercih/kabul oranına girer mi) dışa aktarılan `result_statuses`
+tablosundan okunur. Ekip ve persona hesapları varsayılan olarak çıkarılır; hesabını
+silmiş katılımcının kararları (kimliksiz araştırma verisi, C9) analize girer.
+"""
+
+import csv
+import io
+import json
+import zipfile
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+FAKE_MARKER = "SAHTE_VERI.txt"
+ACCEPTED_METHODS = ("kural", "ogrenen")
+
+
+@dataclass(frozen=True)
+class TableFormat:
+    file: str
+    columns: dict[str, str]  # iç ad → CSV sütunu
+
+
+@dataclass(frozen=True)
+class ExportFormat:
+    files: dict[str, TableFormat]
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> "ExportFormat":
+        source = Path(path) if path is not None else Path(__file__).with_name("export_format.json")
+        data = json.loads(source.read_text(encoding="utf-8"))
+        return cls({name: TableFormat(spec["file"], dict(spec["columns"])) for name, spec in data["files"].items()})
+
+
+@dataclass(frozen=True)
+class Comparison:
+    id: int
+    user_id: str
+    session_id: int
+    sequence_no: int
+    result_key: str
+    selected: str | None        # kural, ogrenen, yok, ikisi ya da boş
+    acceptance: str | None      # temiz, degisiklikle, red ya da boş
+    in_preference: bool
+    in_acceptance: bool
+    pick_mode: str
+    created_at: datetime
+    main_changes: int           # değişen ana parça (yer) sayısı; aynı yer iki kez değişse de 1
+    main_swaps: int             # aksesuar dışındaki outfit_changes satırları (değiştirme sayısı)
+    accessory_changes: int
+    is_single_card: bool        # iki kombinin ana parça kümesi aynı (C# ComparisonRules.IsSingleCard)
+
+
+@dataclass(frozen=True)
+class Export:
+    comparisons: tuple[Comparison, ...]  # katılımcı, zaman ve id sırasıyla
+    team_user_ids: frozenset[str]
+    persona_user_ids: frozenset[str]
+    is_fake: bool
+
+
+def _bool(value: str, where: str) -> bool:
+    text = value.strip().lower()
+    if text in ("true", "t", "1"):
+        return True
+    if text in ("false", "f", "0"):
+        return False
+    raise ValueError(f"{where}: boolean değil: {value!r}")
+
+
+def _optional(value: str) -> str | None:
+    return value if value.strip() else None
+
+
+def _ids(value: str, where: str) -> frozenset[int]:
+    """Dizi sütunu: PostgreSQL `{1,2}` ya da JSON `[1,2]`."""
+    text = value.strip()
+    if len(text) < 2 or (text[0], text[-1]) not in (("{", "}"), ("[", "]")):
+        raise ValueError(f"{where}: dizi değil: {value!r}")
+    return frozenset(int(part) for part in text[1:-1].split(",") if part.strip())
+
+
+def _timestamp(value: str) -> datetime:
+    return datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+
+
+class _Source:
+    """Klasör ya da .zip içinden dosya okur."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.zip = zipfile.ZipFile(path) if path.is_file() else None
+        if self.zip is not None:
+            self.names = {Path(name).name: name for name in self.zip.namelist()}
+
+    def exists(self, file: str) -> bool:
+        return file in self.names if self.zip is not None else (self.path / file).exists()
+
+    def text(self, file: str) -> str:
+        if self.zip is not None:
+            if file not in self.names:
+                raise ValueError(f"Dışa aktarmada {file} yok")
+            return self.zip.read(self.names[file]).decode("utf-8-sig")
+        target = self.path / file
+        if not target.exists():
+            raise ValueError(f"Dışa aktarmada {file} yok")
+        return target.read_text(encoding="utf-8-sig")
+
+
+def _rows(source: _Source, table: TableFormat) -> list[dict[str, str]]:
+    reader = csv.DictReader(io.StringIO(source.text(table.file)))
+    missing = [column for column in table.columns.values() if column not in (reader.fieldnames or ())]
+    if missing:
+        raise ValueError(f"{table.file} içinde sütun yok: {', '.join(missing)}")
+    return [{internal: row[column] for internal, column in table.columns.items()} for row in reader]
+
+
+def load_export(path: str | Path, *, include_team: bool = False, include_persona: bool = False,
+                export_format: ExportFormat | None = None) -> Export:
+    fmt = export_format if export_format is not None else ExportFormat.load()
+    source = _Source(Path(path))
+    tables = {name: _rows(source, table) for name, table in fmt.files.items()}
+
+    lookup = {name: {int(row["id"]): row for row in tables[name]}
+              for name in ("methods", "categories", "learned_pick_modes", "result_statuses")}
+    team = frozenset(row["id"] for row in tables["participants"]
+                     if _bool(row["is_team"], "participants.is_team"))
+    persona = frozenset(row["id"] for row in tables["participants"]
+                        if _bool(row["is_persona"], "participants.is_persona"))
+    excluded = (frozenset() if include_team else team) | (frozenset() if include_persona else persona)
+    session_user = {int(row["id"]): row["user_id"] for row in tables["comparison_sessions"]}
+
+    # Kombinde her ana yerde (ust, alt, tek_parca, dis, ayakkabi) bir parça vardır; aynı yerin
+    # art arda değişmesi (26 → 27 → 28) tek parça değişikliğidir.
+    main_slots: dict[int, set[str]] = {}
+    main_swaps: dict[int, int] = {}
+    accessory_changes: dict[int, int] = {}
+    for row in tables["outfit_changes"]:
+        comparison_id = int(row["comparison_id"])
+        category = lookup["categories"][int(row["category_id"])]["value"]
+        if category == "aksesuar":
+            accessory_changes[comparison_id] = accessory_changes.get(comparison_id, 0) + 1
+        else:
+            main_slots.setdefault(comparison_id, set()).add(category)
+            main_swaps[comparison_id] = main_swaps.get(comparison_id, 0) + 1
+
+    comparisons = []
+    for row in tables["comparisons"]:
+        session_id = int(row["session_id"])
+        user_id = session_user[session_id]
+        if user_id in excluded:
+            continue
+        status = lookup["result_statuses"][int(row["result_id"])]
+        selected = _optional(status["selected"])
+        comparison_id = int(row["id"])
+        comparisons.append(Comparison(
+            id=comparison_id, user_id=user_id, session_id=session_id, sequence_no=int(row["sequence_no"]),
+            result_key=status["result_key"], selected=selected, acceptance=_optional(status["acceptance"]),
+            in_preference=_bool(status["in_preference_analysis"], "result_statuses.in_preference_analysis"),
+            # T-45: HICBIRI ve tek kart, liste tablosu ne derse desin kabul oranına girmez.
+            in_acceptance=(_bool(status["in_acceptance_analysis"], "result_statuses.in_acceptance_analysis")
+                           and selected in ACCEPTED_METHODS),
+            pick_mode=lookup["learned_pick_modes"][int(row["learned_pick_mode_id"])]["value"],
+            created_at=_timestamp(row["created_at"]),
+            main_changes=len(main_slots.get(comparison_id, ())),
+            main_swaps=main_swaps.get(comparison_id, 0),
+            accessory_changes=accessory_changes.get(comparison_id, 0),
+            is_single_card=(_ids(row["rule_outfit"], "comparisons.rule_outfit")
+                            == _ids(row["learned_outfit"], "comparisons.learned_outfit")),
+        ))
+    comparisons.sort(key=lambda c: (c.user_id, c.created_at, c.id))
+    return Export(tuple(comparisons), team, persona, source.exists(FAKE_MARKER))
