@@ -40,8 +40,11 @@ class ExportBuilder:
         self.participants.append({"id": user_id, "is_team": is_team, "is_persona": is_persona})
         return self
 
-    def session(self, user_id, results, *, pick_modes=None, changes=None):
-        """results: sıra sırasıyla sonuç kodları (KT, HB, ...). changes: {sıra: [kategori, ...]}."""
+    def session(self, user_id, results, *, pick_modes=None, changes=None, single=()):
+        """results: sıra sırasıyla sonuç kodları (KT, HB, ...). changes: {sıra: [kategori, ...]}.
+
+        AYNI_ sonuçları ve `single` içindeki sıralar tek karttır (iki kombin aynı).
+        """
         session_id = len(self.sessions) + 1
         self.sessions.append({"id": session_id, "user_id": user_id,
                               "created_at": T0 + timedelta(minutes=self._clock)})
@@ -51,7 +54,7 @@ class ExportBuilder:
             mode = (pick_modes or {}).get(sequence_no, "model")
             self.comparisons.append({
                 "id": comparison_id, "session_id": session_id, "sequence_no": sequence_no,
-                "result_key": key, "pick_mode": mode,
+                "result_key": key, "pick_mode": mode, "single": key.startswith("A") or sequence_no in single,
                 "created_at": T0 + timedelta(minutes=self._clock),
             })
             for order_no, category in enumerate((changes or {}).get(sequence_no, ()), start=1):
@@ -77,7 +80,7 @@ class ExportBuilder:
         tables["comparisons"] = [{
             "id": c["id"], "session_id": c["session_id"], "sequence_no": c["sequence_no"],
             "left_method_id": ids["methods"]["kural"], "rule_outfit": arr([1, 2, 3]),
-            "learned_outfit": arr([4, 5, 6]), "accessories": arr([]),
+            "learned_outfit": arr([3, 1, 2] if c["single"] else [4, 5, 6]), "accessories": arr([]),
             "result_id": result_ids[c["result_key"]],
             "learned_pick_mode_id": ids["learned_pick_modes"][c["pick_mode"]],
             "final_outfit": "", "created_at": c["created_at"].isoformat(),
@@ -235,6 +238,26 @@ class PreferenceTests(AnalysisTestCase):
         self.assertEqual([c.sequence_no for c in comparisons], [3])
 
 
+class SingleCardTests(AnalysisTestCase):
+    def test_single_card_comes_from_outfits_not_result(self):
+        # Tek kart: iki kombinin ana parça kümesi aynı (sıra önemsiz). TEPKISIZ kalan tek kart da sayılır.
+        builder = ExportBuilder().participant(USER_A).session(
+            USER_A, ["AT", "KT", "TP", "HB", "OT"], single={3})
+        comparisons = self.load(builder).comparisons
+        self.assertEqual([c.is_single_card for c in comparisons], [True, False, True, False, False])
+        result = metrics.single_card_rate(comparisons)
+        self.assertEqual((result.count, result.total), (2, 5))
+        self.assertAlmostEqual(result.rate, 2 / 5)
+
+    def test_single_card_rate_reads_json_arrays(self):
+        builder = ExportBuilder().participant(USER_A).session(USER_A, ["AR", "KT"])
+        directory = builder.write(self.tmp / "json", array_style="json")
+        self.assertEqual([c.is_single_card for c in load_export(directory).comparisons], [True, False])
+
+    def test_single_card_rate_of_empty_export_is_none(self):
+        self.assertIsNone(metrics.single_card_rate(()).rate)
+
+
 class ChangeAndPairTests(AnalysisTestCase):
     def test_change_count_is_main_parts_before_acceptance(self):
         builder = (ExportBuilder().participant(USER_A)
@@ -325,7 +348,8 @@ class FakeExportAndReportTests(AnalysisTestCase):
         self.assertEqual(set(report), {"tum_kartlar", "yalnizca_model"})
         for section in report.values():
             self.assertEqual(set(section), {"tercih", "kabul", "degisiklik", "kacinci_cift", "ogrenme_egrisi",
-                                            "kesisme", "dilimler", "haftalar"})
+                                            "kesisme", "dilimler", "haftalar", "tek_kart"})
+        self.assertGreater(report["tum_kartlar"]["tek_kart"].count, 0)
         self.assertLess(report["yalnizca_model"]["tercih"].total, report["tum_kartlar"]["tercih"].total)
 
     def test_cli_writes_graph_and_summary(self):

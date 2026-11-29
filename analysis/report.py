@@ -49,6 +49,7 @@ def _section(comparisons, settings: AnalysisSettings) -> dict:
         "kesisme": metrics.crossover_point(curve),
         "dilimler": metrics.preference_by_bucket(comparisons, settings.bucket_size),
         "haftalar": metrics.preference_by_week(comparisons),
+        "tek_kart": metrics.single_card_rate(comparisons),
     }
 
 
@@ -81,6 +82,10 @@ def summary_rows(report: dict[str, dict]) -> list[tuple[str, str, str]]:
         rows += [(key, "kacinci_cift_ortalama", _fmt(pair.mean)),
                  (key, "kacinci_cift_kabulsuz_oturum", _fmt(pair.sessions_without_acceptance)),
                  (key, "kesisme_karari", _fmt(section["kesisme"]))]
+        single = section["tek_kart"]
+        rows += [(key, "tek_kart_toplam_kart", _fmt(single.total)),
+                 (key, "tek_kart_sayisi", _fmt(single.count)),
+                 (key, "tek_kart_orani", _fmt(single.rate))]
         for week, w in section["haftalar"].items():
             rows += [(key, f"hafta_{week}_ogrenen", _fmt(w.rates["ogrenen"]))]
     return rows
@@ -194,6 +199,9 @@ def main(argv: list[str] | None = None) -> None:
         mean = "" if pair.mean is None else f"{pair.mean:.2f}"
         print(f"  Kaçıncı çiftte kabul: ortalama {mean}, kabulsüz oturum {pair.sessions_without_acceptance}")
         print(f"  Kesişme: {s['kesisme'] if s['kesisme'] is not None else 'yok'}")
+        single = s["tek_kart"]
+        rate = "" if single.rate is None else f"%{100 * single.rate:.1f}"
+        print(f"  Tek kart: {rate} ({single.count}/{single.total} kart)")
     print(f"\nYazıldı: {output / 'E9-ozet.csv'}, {output / 'E9-ogrenme-egrisi.png'}")
 
 

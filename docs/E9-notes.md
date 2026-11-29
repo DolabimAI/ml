@@ -46,7 +46,7 @@ flowchart LR
 | --- | --- | --- |
 | `participants.csv` | `id`, `is_team`, `is_persona` | Ekip hesapları (3. hafta planı, 4. hafta pilotu) ve persona hesapları (E8 elle testi) ana analize girmez |
 | `comparison_sessions.csv` | `id`, `user_id`, `created_at` | Karşılaştırmayı katılımcıya bağlar |
-| `comparisons.csv` | `id`, `session_id`, `sequence_no`, `result_id`, `learned_pick_mode_id`, `created_at` (+ diğer sütunlar okunur, kullanılmaz) | Sonuç, çift sırası, seçilme biçimi, zaman |
+| `comparisons.csv` | `id`, `session_id`, `sequence_no`, `result_id`, `learned_pick_mode_id`, `created_at`, `rule_outfit`, `learned_outfit` (+ diğer sütunlar okunur, kullanılmaz) | Sonuç, çift sırası, seçilme biçimi, zaman; iki kombin tek kart için |
 | `outfit_changes.csv` | `comparison_id`, `category_id` (+ diğerleri) | Değişiklik sayısı; aksesuar ayrı sayılır |
 | `result_statuses.csv` | `result_key`, `selected`, `acceptance`, `in_preference_analysis`, `in_acceptance_analysis` | Hangi sonucun hangi orana girdiği veriden okunur |
 | `learned_pick_modes.csv`, `methods.csv`, `categories.csv` | `id`, `value` | Liste id'lerinin koda çevrilmesi |
@@ -64,6 +64,7 @@ hiçbiri bunları kullanmıyor; iskelette okunmuyor.
 | Kaçıncı çiftte kabul | Oturumda ilk kabulün `sequence_no`'su; önceki çiftler İkisi de olmaz. Kabulsüz oturumlar ayrı sayılır | Proje Planı |
 | Öğrenme eğrisi | Her katılımcının kendi tercih sırasında son 10 karardaki öğrenen/kural/hiçbiri payı; sıra başına katılımcı ortalaması. Kesişme: öğrenenin sonuna kadar önde kaldığı ilk sıra | Proje Planı; E10 ile aynı tanım |
 | Dilimler, haftalar | Tercih oranı katılımcının 1–10, 11–20… kararına ve ISO haftasına göre | Proje Planı ("seçim sayısına ve haftaya göre") |
+| Tek kart oranı (izleme) | Bütün kartlarda iki kombinin ana parça kümesi aynı olanların payı; BEKLIYOR ve TEPKISIZ dahil | Geliştirme Planı riskler: "tek kart (AYNI) oranı yüksek çıkabilir" |
 
 AYNI_, TEPKISIZ ve BEKLIYOR hiçbir ölçüte girmez. "Yalnızca model", öğrenen kartın modelle
 seçildiği karşılaştırmalardır (`learned_pick_mode = model`); keşif ve soğuk başlangıç dışarıda.
@@ -83,7 +84,8 @@ seçildiği karşılaştırmalardır (`learned_pick_mode = model`); keşif ve so
 | Ekip hesapları | Varsayılan olarak çıkarılır; `--include-team` ile dahil | 3. hafta planı: "ana analize girmez" |
 | Persona hesapları | `is_persona` sütunuyla; varsayılan olarak çıkarılır, `--include-persona` ile dahil | Persona testi (E8) elle yapılan destekleyici kanıttır; gerçek kullanıcı tercihine karışmamalı. C# ayarlarında ekip ve persona e-posta listeleri ayrı (`Study.TeamEmails`, `Study.PersonaEmails`) |
 | Hesabını silen katılımcı | Kararları analize girer | C9 (api #16) karşılaştırma satırlarına dokunmuyor; uygulamadaki silme onayı (frontend #13) kararların "kimliksiz araştırma verisi" olarak saklandığını söylüyor. Silinen hesabın ekip/persona işareti C10'da korunmalı (e-posta silmede boşalıyor) |
-| Dizi sütunları | Okunur ama kullanılmaz; `{1,2}` ve `[1,2]` biçimleri dosyayı bozmaz | Beş ölçüt kombin içeriğine bakmıyor |
+| Dizi sütunları | `{1,2}` ve `[1,2]` biçimleri okunur; yalnız `rule_outfit` ve `learned_outfit` tek kart için kullanılır | Beş ölçüt kombin içeriğine bakmıyor |
+| Tek kart nasıl belirlenir | Sonuç koduna değil iki kombine bakılır (küme eşitliği, sıra önemsiz) | C# `ComparisonRules.IsSingleCard` ile aynı tanım; AYNI_ yalnız son kararı verilmiş tek kartları gösterir, TEPKISIZ ya da BEKLIYOR kalan tek kartları kaçırır |
 
 ## Sahte dışa aktarma
 
@@ -97,7 +99,7 @@ Sahte veride çıkan sayılar yalnız kodun çalıştığını gösterir; hiçbi
 
 ## Doğrulama
 
-Bütün paket: **331 test geçti, 1 atlandı.** Bunların **22'si E9** testidir; beklenen değerler
+Bütün paket: **334 test geçti, 1 atlandı.** Bunların **25'i E9** testidir; beklenen değerler
 elle hesaplanmış küçük dışa aktarmalardır.
 
 | Alan | Doğrulanan davranış |
@@ -109,11 +111,13 @@ elle hesaplanmış küçük dışa aktarmalardır.
 | Değişiklik | Aksesuar ve red sayılmıyor; aynı parçanın iki kez değişmesi bir parça, iki değiştirme |
 | Kaçıncı çift | HB, HB, OT → 3; kabulsüz oturumlar ayrı |
 | Öğrenme eğrisi | Kayan pencere katılımcı başına, sonra ortalama; kesişme noktası |
+| Tek kart | İki kombinden belirleniyor (TEPKISIZ tek kart sayılıyor, sıra önemsiz); JSON dizileri; boş girdide oran yok |
 | Sahte veri ve rapor | Aynı tohum aynı dosyaları üretiyor; bütün sonuç kodları, ekip ve persona hesabı, tekrarlanan değiştirme var; rapor iki bölümde bütün ölçütleri içeriyor; komut grafik ve özet yazıyor |
 
-Testlerin davranışı yakaladığı, kod dört yerden bilerek bozularak denendi (aksesuarın değişiklik
+Testlerin davranışı yakaladığı, kod altı yerden bilerek bozularak denendi (aksesuarın değişiklik
 sayılması, ekip hesaplarının çıkarılmaması, persona hesaplarının çıkarılmaması, değiştirme
-satırlarının parça diye sayılması); dördü de testleri kırdı.
+satırlarının parça diye sayılması, tek kartın sonuç kodundan okunması, kombinlerin sıralı
+karşılaştırılması); altısı da testleri kırdı.
 
 ```bash
 python -m analysis.fake

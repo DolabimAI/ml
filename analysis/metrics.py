@@ -5,6 +5,8 @@ sonucun hangi orana girdiği kayıttaki bayraklardan gelir:
 - Tercih: `_SECILDI`, `_TEMIZ`, `_DEGISIKLIKLE`, `_RED` ve HICBIRI ("ikisi de seçilmedi").
 - Kabul: yalnız kural ya da öğrenen kartı seçilip son kararı verilenler; HICBIRI girmez (T-45).
 - AYNI_, TEPKISIZ ve BEKLIYOR hiçbir ölçüte girmez.
+
+Tek kart oranı bir ölçüt değil, izleme sayısıdır: kaç kartta iki yöntem aynı kombini seçti.
 """
 
 import statistics
@@ -58,6 +60,16 @@ class ChangeResult:
 
 
 @dataclass(frozen=True)
+class SingleCardResult:
+    count: int                  # tek kart (iki kombin aynı)
+    total: int                  # bütün kartlar; BEKLIYOR ve TEPKISIZ dahil
+
+    @property
+    def rate(self) -> float | None:
+        return self.count / self.total if self.total else None
+
+
+@dataclass(frozen=True)
 class PairResult:
     distribution: dict[int, int]  # kabulün geldiği çift sırası → oturum sayısı
     mean: float | None
@@ -103,6 +115,12 @@ def acceptance(comparisons: Iterable[Comparison]) -> dict[str, AcceptanceResult]
 
 def _is_accepted(c: Comparison) -> bool:
     return c.in_acceptance and c.selected in ACCEPTED_METHODS and c.acceptance in ("temiz", "degisiklikle")
+
+
+def single_card_rate(comparisons: Iterable[Comparison]) -> SingleCardResult:
+    """Bütün kartlarda tek kart payı; sonuç koduna değil iki kombine bakar (TEPKISIZ tek kart da sayılır)."""
+    flags = [c.is_single_card for c in comparisons]
+    return SingleCardResult(sum(flags), len(flags))
 
 
 def change_counts(comparisons: Iterable[Comparison]) -> dict[str, ChangeResult]:

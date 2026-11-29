@@ -51,6 +51,7 @@ class Comparison:
     main_changes: int           # değişen ana parça (yer) sayısı; aynı yer iki kez değişse de 1
     main_swaps: int             # aksesuar dışındaki outfit_changes satırları (değiştirme sayısı)
     accessory_changes: int
+    is_single_card: bool        # iki kombinin ana parça kümesi aynı (C# ComparisonRules.IsSingleCard)
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,14 @@ def _bool(value: str, where: str) -> bool:
 
 def _optional(value: str) -> str | None:
     return value if value.strip() else None
+
+
+def _ids(value: str, where: str) -> frozenset[int]:
+    """Dizi sütunu: PostgreSQL `{1,2}` ya da JSON `[1,2]`."""
+    text = value.strip()
+    if len(text) < 2 or (text[0], text[-1]) not in (("{", "}"), ("[", "]")):
+        raise ValueError(f"{where}: dizi değil: {value!r}")
+    return frozenset(int(part) for part in text[1:-1].split(",") if part.strip())
 
 
 def _timestamp(value: str) -> datetime:
@@ -159,6 +168,8 @@ def load_export(path: str | Path, *, include_team: bool = False, include_persona
             main_changes=len(main_slots.get(comparison_id, ())),
             main_swaps=main_swaps.get(comparison_id, 0),
             accessory_changes=accessory_changes.get(comparison_id, 0),
+            is_single_card=(_ids(row["rule_outfit"], "comparisons.rule_outfit")
+                            == _ids(row["learned_outfit"], "comparisons.learned_outfit")),
         ))
     comparisons.sort(key=lambda c: (c.user_id, c.created_at, c.id))
     return Export(tuple(comparisons), team, persona, source.exists(FAKE_MARKER))

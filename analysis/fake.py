@@ -127,10 +127,12 @@ def write_fake_export(directory: str | Path, *, seed: int = 42) -> Path:
     }
     for comparison_id, c in enumerate(comparisons, 1):
         single = c["key"][0] == "A"
+        rule_outfit = rng.sample(range(1, 40), 3)
+        learned_outfit = list(reversed(rule_outfit)) if single else rng.sample(range(1, 40), 3)
         tables["comparisons"].append({
             "id": comparison_id, "session_id": c["session_id"], "sequence_no": c["sequence_no"],
             "left_method_id": method_id["kural"] if single else method_id[rng.choice(("kural", "ogrenen"))],
-            "rule_outfit": pg(rng.sample(range(1, 40), 3)), "learned_outfit": pg(rng.sample(range(1, 40), 3)),
+            "rule_outfit": pg(rule_outfit), "learned_outfit": pg(learned_outfit),
             "accessories": pg([]), "result_id": result_id[c["key"]], "learned_pick_mode_id": mode_id[c["mode"]],
             "final_outfit": "", "created_at": c["created_at"].isoformat(), "selected_at": "", "completed_at": "",
         })
