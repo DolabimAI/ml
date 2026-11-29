@@ -11,3 +11,5 @@ onnxruntime==1.32.0
 pillow==13.0.0
 numpy==2.5.5
 matplotlib==3.11.2
+# Bellek ölçümü (vision/measure.py, D8)
+psutil==7.2.2

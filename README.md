@@ -131,7 +131,19 @@ Bu bölüm yeni bir bilgisayarda (Mac veya Windows) `/analyze` ucunu çalıştı
 
 **Bellek ölçümü.** Servis açık ve boştayken ve bir `/analyze` isteğinden sonra süreç belleğine bakın.
 Mac/Linux: `ps -o rss= -p <PID>` (KB cinsinden). Windows: Görev Yöneticisi'nde `python.exe` satırının "Bellek" değeri.
-Ölçülen değerleri `docs/D3-notes.md` dosyasına, hangi bilgisayarda ölçüldüğüyle birlikte yazın; başka bilgisayardaki değer buradan tahmin edilmez.
+Ölçümü araç yapar (servis açıkken, ayrı terminalde; `<PID>` uvicorn'u başlatan python sürecinin numarasıdır):
+
+```bash
+python -m vision.measure --photo foto.jpg --pid <PID> --runs 5
+```
+
+Araç boşta belleği, 5 istek sonrası belleği ve istek sürelerini yazar; son satırı aşağıdaki tabloya yapıştırın.
+İstekler gerçek depoya yazar; ölçümden sonra görselleri Supabase'ten silin.
+Başka bilgisayardaki değer buradan tahmin edilmez; her bilgisayar kendi satırını ekler.
+
+| Bilgisayar | Boşta MB | /analyze sonrası MB | İlk istek sn | Medyan sn | En uzun sn |
+|---|---|---|---|---|---|
+| _henüz ölçülmedi_ | | | | | |
 
 **Sık sorunlar**
 
