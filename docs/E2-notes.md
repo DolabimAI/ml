@@ -161,6 +161,17 @@ Bu, tanımlı kuralların ve dolabın renk dağılımının sonucudur; kullanıc
 veya yöntemin başarısı olarak yorumlanmamalı. Eşitliği azaltmak için bu aşamada
 planda olmayan yeni kurallar eklenmedi. E10 karşılaştırmasında bu dağılım da izlenmeli.
 
+Eşitlik yalnız bu küçük senaryolarda değil. A3 sözleşme örneğindeki dolapta, C#
+entegrasyonunda denenen bağlamda (11,6 °C, kapalı, akşam, günlük) **150 adayın 102'si
+(%68) en yüksek puanda (3,0) eşit**. Kural yöntemi geçmişi kullanmadığı ve servis her
+istekte yeni bir rastgelelikle çalıştığı için aynı istek tekrarlandığında farklı Kural
+Kartı gelebilir; bu bir hata değildir.
+
+**Tez için sınırlılık:** Renk kuralı "uyumsuz" kombinleri eliyor, ama "uyumlu" kombinler
+arasında büyük ölçüde rastgele seçiyor. Karşılaştırma sonuçları yorumlanırken Kural Kartı
+"renk kuralına göre en iyi tek kombin" değil, "renk kuralına göre uyumlu kombinlerden biri"
+olarak anlatılmalı.
+
 ### Yeniden çalıştırma
 
 Komutlar depo kökünde, sanal ortam etkinleştirildikten sonra çalıştırılır.
