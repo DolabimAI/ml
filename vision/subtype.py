@@ -66,6 +66,12 @@ class SubtypePredictor:
         return SubtypePrediction(self.values[top] if accepted else None, self.values[top], confidence)
 
 
+def _features(out):
+    """transformers 4.x get_*_features tensör döndürür; 5.x ise BaseModelOutputWithPooling döndürür
+    (D3'te gerçek çalıştırmada görüldü: "no attribute 'numpy'"). İkisini de tensöre çevirir."""
+    return out if hasattr(out, "numpy") else out.pooler_output
+
+
 class FashionClipEmbedder:
     """Gerçek model. transformers ve torch gerekir; ilk çağrıda ağırlıkları indirir (~600 MB).
     Servis açılırken bir kez yüklenmelidir (D7). NOT: bu sınıf geliştirme ortamında çalıştırılamadı
@@ -84,9 +90,9 @@ class FashionClipEmbedder:
     def encode_image(self, image) -> np.ndarray:
         inputs = self.processor(images=image.convert("RGB"), return_tensors="pt")
         with self._torch.no_grad():
-            return self.model.get_image_features(**inputs)[0].numpy()
+            return _features(self.model.get_image_features(**inputs))[0].numpy()
 
     def encode_texts(self, texts: list[str]) -> np.ndarray:
         inputs = self.processor(text=texts, return_tensors="pt", padding=True)
         with self._torch.no_grad():
-            return self.model.get_text_features(**inputs).numpy()
+            return _features(self.model.get_text_features(**inputs)).numpy()

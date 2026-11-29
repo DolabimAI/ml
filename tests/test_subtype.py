@@ -82,3 +82,13 @@ class ScoringTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FeaturesHelperTest(unittest.TestCase):
+    def test_tensor_like_and_pooling_output(self):
+        from types import SimpleNamespace
+        from vision.subtype import _features
+        tensor_like = SimpleNamespace(numpy=lambda: 1)
+        self.assertIs(_features(tensor_like), tensor_like)
+        pooled = SimpleNamespace(pooler_output=tensor_like)
+        self.assertIs(_features(pooled), tensor_like)
