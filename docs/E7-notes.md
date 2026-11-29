@@ -130,8 +130,23 @@ python -m unittest tests.test_recommend -v
 - Süre ölçümü logda; 30 saniyelik C# sınırına karşı gerçek dolap ve uzun geçmişle ölçüm
   pilotta yapılmalı.
 
+## C# ile entegrasyon (C5, C6, C7)
+
+- **C5 (kombin isteği):** C#'ın Python istemcisi gerçek dolapla denendi; `422 invalid_request`
+  çıkmadı, alan eşlemesinde düzeltme gerekmedi.
+- **C6 ("İkisi de olmaz"):** C# o oturumda reddedilen kombinleri `rejectedOutfits` olarak, yalnız
+  ana parçalarla gönderiyor. T-24 C# üzerinden de geçti: reddedilen kombin aynı oturumda tekrar
+  gelmiyor, adaylar bitince kart HICBIRI oluyor. Python hata verirse C# `502` döner ve hiçbir şey
+  yazmaz.
+- **C7 (son karar):** C# son kombine (`final_outfit`) aksesuarları da yazıyor ve bu kombin
+  değişiklikli kararlarda geçmişle geri geliyor. Aksesuarlı son kombinle istek `200` döndü;
+  öğrenme aksesuarı saymadığı için değişiklik gerekmedi. Yalnız aksesuar değişen kart C7'de
+  `_TEMIZ` sayılıyor; bu, aksesuarın öğrenmeye girmemesi kuralıyla aynı.
+
 ## Sonraki işler
 
-- C5: C# tarafındaki Python istemcisiyle uçtan uca deneme.
-- E5 `/swap`: aynı modeller ve E6'nın `rank_accessories` fonksiyonu.
-- D8: README'deki `/recommend` deneme komutu çalıştırma belgesine bağlanır.
+- T-33'ün C# ve veritabanı üzerinden denenmesi (soğuk başlangıçtan sonra kartların ~%10'u
+  `kesif`).
+- Pilotta gerçek dolap ve uzun geçmişle süre ölçümü.
+
+E5 `/swap` ve D8'in `/recommend` kısmı tamamlandı.

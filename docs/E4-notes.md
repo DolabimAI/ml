@@ -26,6 +26,34 @@ flowchart TD
     H -- Hayır --> J["En yüksek P(y=1): model"]
 ```
 
+## Neden lojistik regresyon?
+
+Yöntemin kendisi plandan gelir: Proje Planı öğrenen yöntemi "kişiye özel lojistik regresyon
+(scikit-learn), her istekte yeniden eğitim" olarak belirler. Aşağıdaki gerekçelerden LLM
+maddesi Proje Planı'ndadır; diğerleri bu çalışmanın koşullarına göre **seçilen yorumdur**.
+
+| Gerekçe | Bu çalışmadaki karşılığı |
+| --- | --- |
+| Az veriyle çalışır | Bir kullanıcının 7 günde vereceği karar sayısı yaklaşık 10–50; her karar 2–3 örnek üretir (örnek geçmişte 12 karar → 24 örnek). Doğrusal bir model bu kadar örnekle kararlı eğitilir |
+| Kullanıcı başına, her istekte eğitilir | Örnek geçmişle (12 karar) eğitim ve 200 adayın sıralanması medyan 3,4 ms (bu bilgisayarda, 30 deneme); model saklanmadan her istekte güncel kararlarla yeniden kurulur ve kullanıcılar arasında paylaşılmaz (planın mimari kuralı) |
+| Açıklanabilir | Her E3 sütununun bir katsayısı vardır; örneğin "koyu alt" ya da "siyah ayakkabı" sütununun ağırlığı tezde öğrenilen zevki göstermek için okunabilir |
+| Olasılık verir | `P(y=1)` adayları sıralamaya yeter; en yüksek olasılıklı aday Öğrenen Kart olur |
+| Kuralı kopyalayamaz | E3 komşu/karşıt renk ve E2 puanı içermez; doğrusal model ham sütunlardan renk çiftlerinin uyumunu kendiliğinden kuramaz. İki yöntemin farkı korunur |
+| LLM kullanılmaz (Plan) | Hazır moda bilgisi karşılaştırmayı bozar, sonuç açıklanamaz, veri üçüncü tarafa gider |
+
+Değerlendirilip seçilmeyenler (seçilen yorum):
+
+- **Karar ağacı / rastgele orman:** 20–100 örnekte ezberlemeye yatkın; her istekte değişen
+  ağaçlar kartlar arasında tutarsız seçim üretir.
+- **Sinir ağı:** kullanıcı başına bu kadar az örnekle eğitilemez; açıklanamaz.
+- **İşbirlikçi filtreleme:** kullanıcılar arası veri paylaşımı ister; plan modelin
+  kullanıcılar arasında paylaşılmamasını şart koşuyor ve 5 katılımcı bunun için çok az.
+
+Sınırlılık: model doğrusal olduğu için parçaları tek tek değerlendirir (ör. "koyu alt
+seviyor"); belirli bir renk çiftini sevmek gibi etkileşimleri öğrenemez. Bu, E3'te kural
+bilgisinin bilerek dışarıda bırakılmasının bedelidir. `P(y=1)` gerçek kullanıcıda ölçülmüş
+bir kabul olasılığı değildir.
+
 ## Geçmişin yerel sözleşmesi
 
 [history.py](../recommendation/history.py) içindeki `ComparisonDecision`, kesinleşmiş
@@ -210,9 +238,11 @@ platform/kütüphane farklarıyla çok küçük değişebilir.
 
 ## Sonraki işler
 
-A3 entegrasyonunda sonuç kodları ve geçmiş etiket/bağlam kopyaları C# verisine
-eşlenmeli. Sayaçların doğru kalması için geçmiş, başlangıçtan itibaren gerekli
-kararları içermeli; yalnız son birkaç kararın gönderilmesi yeterli değildir.
+A3 entegrasyonu E7 ve C5 ile tamamlandı: C# geçmişi başlangıçtan itibaren, yalnız
+öğrenmeye giren kararlarla (KT, KD, KR, OT, OD, OR, HB) gönderiyor; son kombin yalnız
+değişiklikli kararlarda geliyor. C7'nin son kombine yazdığı aksesuarlar zararsızdır,
+öğrenme aksesuarı saymaz. T-33'ün C# ve veritabanı üzerinden denenmesi (soğuk
+başlangıçtan sonra kartların ~%10'u `kesif`) pilot öncesi kalan iştir.
 
 E10'da ayrı sentetik simülasyon ve öğrenme eğrisi hazırlanacak. Bu testler modelin
 gerçek kullanıcıda başarılı olduğunu veya her zevki öğreneceğini göstermez. E3'ün
