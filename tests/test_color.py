@@ -35,6 +35,13 @@ class NeutralTest(unittest.TestCase):
         for hsv, expected in cases.items():
             self.assertEqual(classify_color(*hsv, S), expected, hsv)
 
+    def test_dark_pixel_with_high_saturation_is_black(self):
+        # D3 hatası: siyah etek (S=%25, V=%4) "pembe" çıkıyordu.
+        self.assertEqual(classify_color(340, 25, 4, S), "siyah")
+        self.assertEqual(classify_color(220, 30, 15, S), "siyah")
+        # Koyu ama belirgin renkli (D3 03: koyu yeşil kazak, S=%49 V=%18) siyah sayılmaz.
+        self.assertEqual(classify_color(133, 49, 18, S), "yesil")
+
     def test_hue_table_and_boundaries(self):
         cases = {350: "kirmizi", 5: "kirmizi", 15: "turuncu", 40: "sari", 70: "yesil",
                  170: "mavi", 250: "mor", 290: "pembe", 345: "kirmizi", 0: "kirmizi"}

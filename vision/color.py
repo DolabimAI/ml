@@ -56,11 +56,13 @@ def _in_range(h: float, lo: float, hi: float) -> bool:
 def classify_color(h: float, s: float, v: float, settings: dict) -> str:
     """HSV değerinden renk kodu. Nötr renkler yukarıdan aşağı denenir, ilk tutan kazanır."""
     n = settings
+    # Çok koyu pikselde doygunluk anlamsızdır (V=%4'te küçük bir RGB farkı S=%25 verir); D3'te siyah etek
+    # bu yüzden "pembe" çıktı. Siyah, doygunluğa bakılmadan parlaklıkla belirlenir.
+    if v < n["black_value_max"] and s < n["black_saturation_max"]:
+        return "siyah"
     if s < n["neutral_saturation_max"]:
         if v > n["white_value_min"]:
             return "beyaz"
-        if v < n["black_value_max"]:
-            return "siyah"
         return "gri"
     nv = n["navy"]
     if _in_range(h, nv["hue_min"], nv["hue_max"]) and v < nv["value_max"]:

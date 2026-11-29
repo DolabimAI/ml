@@ -5,6 +5,7 @@
   "neutral_saturation_max": 15,
   "white_value_min": 85,
   "black_value_max": 20,
+  "black_saturation_max": 40,
   "navy": {"hue_min": 170, "hue_max": 250, "value_max": 35},
   "beige": {"hue_min": 20, "hue_max": 50, "saturation_max": 35, "value_min": 70},
   "brown": {"hue_min": 15, "hue_max": 40, "value_max": 50},
