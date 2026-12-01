@@ -172,15 +172,42 @@ Renk bağımsızlığı kontrolünde ise yalnız renk/ton değiştirilir; aynı 
 Dış giyim yorumunun ekip teyidi ayrıdır. Supabase'e bağlanılmadı; SQL çalıştırılmadı.
 Bu kontroller API entegrasyon testi veya gerçek kullanıcı değerlendirmesi değildir.
 
+## D5 kontrolü (M5, 2 Aralık)
+
+E1 filtresinin okuduğu alt tür tablosu 7 Aralık'ta (v1.0) donduğu için 4. hafta planında
+yazılı onaya bağlandı. 35 satırın kategori, tarz, mevsim, kalınlık, sıcaklık aralığı ve
+ıslak/sıcak işaretleri üç kaynakta karşılaştırıldı; **fark yok**:
+
+| Kaynak | Sonuç |
+| --- | --- |
+| Ortak Kod Listesi "Alt tür varsayılanları" tablosu (7 Kasım) | 35/35 aynı |
+| api `db/003_seed_subtypes.sql` (son değişiklik `bfce311`, 12 Kasım) | 35/35 aynı |
+| `shared/subtypes.json` ve `recommendation/catalog.json` | Aynı (`test_matches_recommendation_catalog`) |
+
+Planın sorduğu üç soru ve testleri ([tests/test_subtypes.py](../tests/test_subtypes.py)):
+
+| Soru | Cevap | Test |
+| --- | --- | --- |
+| Dış giyim aralıkları doğru eşikte mi? | −20 ile 24 °C arasında her tam derecede en az bir dış giyim aday; 24 °C üstünde dış giyim gelmez | `test_outerwear_has_no_gap_between_minus20_and_24` |
+| Islak ve sıcak gün işaretleri planla aynı mı? | Islakta kaçın: sandalet, babet, terlik. Islakta tercih: mont, yağmurluk, bot. Sıcakta tercih: spor ayakkabı, sandalet, babet, terlik | `test_plan_wet_and_hot_flags` |
+| Sıcaklık aralıkları çok dar mı? | 0–15 °C arasında her etkinlikte en az bir üst, alt ve ayakkabı var. Aralık soğuğunda daralma var (aşağıda) ama boş kalan yer yok | `test_every_style_has_top_bottom_shoes_between_0_and_15`, `test_m5_december_cold_narrows_candidates` |
+
+**Sınırlılık (seçilen yorum: değiştirilmedi).** Hissedilen sıcaklık 5 °C'nin altındayken
+tişört, etek, elbise, tulum, topuklu ve yağmurluk; −10 °C'nin altında bot dışındaki bütün
+ayakkabılar aday olmaz. Kullanıcı çalışması 7–14 Aralık'ta olduğu için etek ve elbise
+ağırlıklı bir dolapta aday havuzu küçülür, tek kart (AYNI) oranı artabilir. Değerler
+değiştirilmedi: aralıklar Ortak Kod Listesi'nin 7 Kasım kararıdır ve bir değişiklik
+dondurmadan hemen önce üç depoda aynı gün yapılmak zorunda kalırdı. Tek kart oranı E9'da
+pilot verisiyle izleniyor.
+
 ## E1 için bekleyen teyit ve entegrasyon işleri
 
-- D5: PR'daki alt tür özelliklerinin son onaylı değerlerle eşleştiğinin teyidi;
-  değişiklik varsa yerel katalog ve test verilerinin güncellenmesi.
+- Supabase'deki `subtypes` tablosunun da aynı olduğunun teyidi (D5'in üçüncü kaynağı).
 - Sıcaklık/etkinlikten geçen dış giyim kalmadığında dış giyimsiz aday dönme yorumunun
   ekipçe netleştirilmesi.
-- A3: C#'tan gelen kıyafet, hava, etkinlik ve oturum içi ret verilerinin iç modele
-  eşlenmesi; aday yok durumunun servis cevabına dönüştürülmesi.
-- D1: Ortak Python servis iskeletiyle birleştirme ve C# üzerinden deneme.
+- A3 ve D1 tamamlandı: C#'tan gelen veri E7 `/recommend` ucunda iç modele eşleniyor
+  ([E7 rapor notu](E7-notes.md)); gerçek Python'la C# üzerinden telefonda uçtan uca
+  deneme 4. hafta Ortak-1'de.
 
 ## Sonraki görevler
 
