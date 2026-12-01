@@ -362,8 +362,16 @@ python -m analysis.fake                                         # SAHTE dışa a
 python -m analysis.report --input data/analysis/sahte_export    # özet CSV + grafik → data/analysis/
 ```
 
-Dosya ve sütun adları [export_format.json](analysis/export_format.json) dosyasındadır;
-C10'un kesin biçimi gelince yalnız bu dosya değişir. Ayrıntılar [E9 rapor notunda](docs/E9-notes.md).
+Dosya ve sütun adları [export_format.json](analysis/export_format.json) dosyasındadır ve C10'un
+planlanan biçimine (katılımcı kodu `participant_code`, `is_team`, `is_persona`) göredir; gerçek C10
+zip'iyle henüz doğrulanmadı. Gerçek dışa aktarma (anahtar Zehra'dan, depoya girmez):
+
+```bash
+curl -H "X-Admin-Key: <anahtar>" http://<IP>:5076/api/admin/export -o data/analysis/export.zip
+python -m analysis.report --input data/analysis/export.zip --include-team   # pilot: ekip hesapları dahil
+```
+
+Ayrıntılar [E9 rapor notunda](docs/E9-notes.md).
 
 ## E10 davranışı
 

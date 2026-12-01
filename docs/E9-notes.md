@@ -11,11 +11,13 @@ bir grafik yazıyor. "Tüm kartlar" ile "yalnızca model" ayrı raporlanıyor.
 sayıları tezde sonuç olarak kullanılmaz.** Gerçek CSV, C10 ile (Zehra, 2 Aralık) gelecek.
 Kod pilot verisiyle (30 Kasım – 5 Aralık) denenecek, çalışma verisiyle (7–14 Aralık) koşulacak.
 
-**Biçim seçilen yorumdur.** C10'un kesin dosya listesi ve sütunları "DolabımAI C# API Uçları"
-belgesinin 5. bölümünde. Bu iskelet yazılırken o bölüm elde değildi; dosya ve sütun adları
-`api/db/001_schema.sql` tablolarına göre seçildi. Hepsi tek bir eşleme dosyasında
-([analysis/export_format.json](../analysis/export_format.json)) duruyor. 5. bölüm gelince
-yalnız bu dosya güncellenir, hesaplama kodu değişmez.
+**Biçim C10'un planlanan sütunlarına göre (2 Aralık, M9).** İskelet ilk yazıldığında dosya ve
+sütun adları `api/db/001_schema.sql` tablolarından seçilmişti. 1 Aralık kararıyla C10, "DolabımAI
+C# API Uçları" belgesinin 5. bölümüne uyuyor. Kimlik sütunu `user_id` yerine katılımcı kodu
+`participant_code` (K1, K2…) oluyor ve `participants.csv`'ye `is_team`, `is_persona` ekleniyor.
+4. hafta planındaki sütun tablosuna göre yalnız eşleme dosyası
+([analysis/export_format.json](../analysis/export_format.json)) değişti; hesaplama kodu aynı kaldı.
+**Gerçek C10 zip'iyle henüz doğrulanmadı.** Zip gelince bu not ve eşlemedeki `_note` güncellenecek.
 
 ## İşleyiş
 
@@ -44,15 +46,18 @@ flowchart LR
 
 | Dosya | Kullanılan sütunlar | Neden |
 | --- | --- | --- |
-| `participants.csv` | `id`, `is_team`, `is_persona` | Ekip hesapları (3. hafta planı, 4. hafta pilotu) ve persona hesapları (E8 elle testi) ana analize girmez |
-| `comparison_sessions.csv` | `id`, `user_id`, `created_at` | Karşılaştırmayı katılımcıya bağlar |
+| `participants.csv` | `participant_code`, `is_team`, `is_persona` | Ekip hesapları (3. hafta planı, 4. hafta pilotu) ve persona hesapları (E8 elle testi) ana analize girmez |
+| `comparison_sessions.csv` | `id`, `participant_code`, `created_at` | Karşılaştırmayı katılımcıya bağlar |
 | `comparisons.csv` | `id`, `session_id`, `sequence_no`, `result_id`, `learned_pick_mode_id`, `created_at`, `rule_outfit`, `learned_outfit` (+ diğer sütunlar okunur, kullanılmaz) | Sonuç, çift sırası, seçilme biçimi, zaman; iki kombin tek kart için |
 | `outfit_changes.csv` | `comparison_id`, `category_id` (+ diğerleri) | Değişiklik sayısı; aksesuar ayrı sayılır |
 | `result_statuses.csv` | `result_key`, `selected`, `acceptance`, `in_preference_analysis`, `in_acceptance_analysis` | Hangi sonucun hangi orana girdiği veriden okunur |
 | `learned_pick_modes.csv`, `methods.csv`, `categories.csv` | `id`, `value` | Liste id'lerinin koda çevrilmesi |
 
-`clothes`, `model_predictions` ve `label_changes` dışa aktarma listesinde var, ama beş ölçütün
-hiçbiri bunları kullanmıyor; iskelette okunmuyor.
+C10 bunlardan fazla sütun yazıyor (ör. `age_at_start`, `type`, `is_deleted`, oturumda il, ilçe,
+vakit, hava); okuyucu fazla sütunu yok sayar, eksik sütunda dosya ve sütun adıyla hata verir.
+`clothes`, `model_predictions`, `label_changes` ve `subtypes`, `colors`, `tones`, `label_fields`,
+`label_change_stages` zip'te var, ama beş ölçütün hiçbiri bunları kullanmıyor; okunmuyorlar
+(model doğruluğu analizi çalışmadan sonra ayrı yapılacak).
 
 ## Ölçütler
 
@@ -73,7 +78,8 @@ seçildiği karşılaştırmalardır (`learned_pick_mode = model`); keşif ve so
 
 | Konu | Seçilen yorum | Gerekçe |
 | --- | --- | --- |
-| Dosya ve sütun adları | `001_schema.sql` tabloları; eşleme dosyasında | 5. bölüm elde değildi; biçim değişince yalnız eşleme değişsin |
+| Dosya ve sütun adları | 4. hafta planındaki C10 sütun tablosu; eşleme dosyasında | İlk sürüm `001_schema.sql`'e göreydi; 1 Aralık kararıyla C10 5. bölüme uyuyor ve yalnız eşleme değişiyor |
+| Listede olmayan katılımcı | Oturumdaki katılımcı kodu `participants.csv`'de yoksa (ya da karşılaştırmanın oturumu yoksa) okuma hata verir | Bilinmeyen kod sessizce "gerçek" sayılırsa ekip ya da persona hesabı ana analize sızar; dışa aktarma tutarsızsa erken görülmeli |
 | Sonuç bayrakları | Dışa aktarılan `result_statuses` tablosundan okunur | Kodda ikinci bir liste tutulmaz; C# ve analiz aynı tabloya bakar |
 | HICBIRI ve kabul | Liste tablosu "kabul oranına girer" dese bile girmez | DB belgesinin eski hâli `true` diyordu; genel plan kararı (T-45) geçerli |
 | Değişiklik sayısının kapsamı | Yalnız kabul edilen kartlar; red hariç | Ölçüt "kabulden önce kaç ana parça değişti" diye tanımlı |
@@ -89,7 +95,7 @@ seçildiği karşılaştırmalardır (`learned_pick_mode = model`); keşif ve so
 
 ## Sahte dışa aktarma
 
-`python -m analysis.fake` 5 katılımcı, 1 ekip ve 1 persona hesabı için 7 günlük sahte veri yazar
+`python -m analysis.fake` 5 katılımcı (K1–K5), 1 ekip (K6) ve 1 persona (K7) hesabı için 7 günlük sahte veri yazar
 (tohum 42). Sonuçlar kurgu olasılıklarla üretilir: öğrenen kartın seçilme olasılığı karar
 biriktikçe artar, soğuk başlangıç 10 karar, keşif %10. Klasöre `SAHTE_VERI.txt` bırakılır;
 rapor bunu görünce özet CSV'nin ilk satırına ve grafiğe "SAHTE VERİ" yazar. Üretilen
@@ -99,12 +105,13 @@ Sahte veride çıkan sayılar yalnız kodun çalıştığını gösterir; hiçbi
 
 ## Doğrulama
 
-Bütün paket: **334 test geçti, 1 atlandı.** Bunların **25'i E9** testidir; beklenen değerler
+Bütün paket: **340 test geçti, 1 atlandı.** Bunların **31'i E9** testidir; beklenen değerler
 elle hesaplanmış küçük dışa aktarmalardır.
 
 | Alan | Doğrulanan davranış |
 | --- | --- |
 | Okuma | Liste id'leri koda çevriliyor; `.zip` ve klasör; eksik sütun dosya ve sütun adıyla hata veriyor |
+| C10 biçimi (M9) | Eşlemenin okuduğu her sütun C10'un yazacağı sütunlar içinde; C10 sırasıyla ve fazla sütunlarla yazılmış zip (alt klasörde, okunmayan dosyalarla) okunuyor; K-kodlarıyla ekip ve persona ayrılıyor; bilinmeyen katılımcı ve bilinmeyen oturum hata veriyor; sahte veri K1–K7 kullanıyor |
 | Ekip ve persona hesapları | Varsayılan olarak çıkıyor; her biri ayrı ayrı istenince dahil |
 | Tercih | `_SECILDI` ve HICBIRI giriyor; AYNI_, TEPKISIZ, BEKLIYOR girmiyor |
 | T-45 | HICBIRI kabul oranında yok; liste tablosu aksini söylese de |
@@ -127,8 +134,10 @@ python -m unittest tests.test_analysis -v
 
 ## Sınırlılıklar
 
-- Biçim 5. bölüme göre doğrulanmadı; C10 gelince eşleme ve testler o biçimle tekrar denenmeli.
-  Özellikle ekip ve persona işaretinin nasıl geldiği (`is_team`, `is_persona` bu iskeletin seçimidir).
+- Biçim 4. hafta planındaki C10 sütun tablosuna göre; gerçek C10 zip'iyle henüz denenmedi. Liste
+  tablolarında `result_statuses`'ın `result_key`, `selected`, `acceptance`,
+  `in_preference_analysis`, `in_acceptance_analysis` ve `learned_pick_modes`'un `is_random`
+  sütunlarını da yazması gerekiyor (plan: "Ömer'in sütunlarıyla").
 - C7 denemesinde testc5 hesabına SQL'le eklenen `outfit_changes` satırları silinemiyor; bu hesap
   dışa aktarmada ekip olarak işaretlenmezse analize girer.
 - İstatistiksel anlamlılık testi (ör. tercih oranı için binom testi) iskelette yok; az veriyle
@@ -137,7 +146,13 @@ python -m unittest tests.test_analysis -v
 
 ## Sonraki işler
 
-- "DolabımAI C# API Uçları" 5. bölümünü alıp `export_format.json`'ı ona göre düzeltmek; ekip/persona
-  işaretinin hesap silindikten sonra da korunduğunu Zehra ile teyit etmek.
-- C10 (2 Aralık): gerçek dışa aktarmayla deneme; pilot verisiyle ilk rapor.
+- C10 (Zehra, Z11) gelince: PR açıklamasındaki sütun listesini eşlemeyle karşılaştırmak, gerçek zip'i
+  okumak, `_note`'u "C10 ile doğrulandı" diye tarihle güncellemek; ekip/persona işaretinin hesap
+  silindikten sonra da korunduğunu teyit etmek. Pilot verisiyle ilk rapor (yalnız okuma ve biçim
+  denemesi; sayılar sonuç değildir, pilot ana analize girmez):
+
+  ```bash
+  curl -H "X-Admin-Key: <anahtar>" http://<IP>:5076/api/admin/export -o data/analysis/export.zip
+  python -m analysis.report --input data/analysis/export.zip --include-team
+  ```
 - 7 Aralık: dondurma; çalışma bitince (14 Aralık) gerçek veriyle rapor ve tez grafikleri.

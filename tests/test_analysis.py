@@ -318,6 +318,95 @@ class LearningCurveTests(AnalysisTestCase):
         self.assertEqual([b.result.counts["ogrenen"] for b in buckets], [0, 2, 1])
 
 
+# 4. hafta planı (1 Aralık) Z11 tablosu: C10'un yazacağı sütunlar ("C# API Uçları" 5. bölüm +
+# Ömer'in okuyucusu için is_team, is_persona). Liste tablolarında Ömer'in sütun adları aynen kalır.
+C10_COLUMNS = {
+    "participants.csv": ["participant_code", "age_at_start", "type", "is_deleted", "is_team", "is_persona"],
+    "comparison_sessions.csv": ["id", "participant_code", "city_id", "district_id", "target_date",
+                                "time_of_day_id", "event_style_id", "wants_accessories", "feels_like_temp",
+                                "weather_condition_id", "created_at"],
+    "comparisons.csv": ["id", "session_id", "sequence_no", "left_method_id", "rule_outfit", "learned_outfit",
+                        "accessories", "result_id", "learned_pick_mode_id", "final_outfit", "created_at",
+                        "selected_at", "completed_at"],
+    "outfit_changes.csv": ["id", "comparison_id", "order_no", "category_id", "method_id", "old_item_id",
+                           "new_item_id", "created_at"],
+    "methods.csv": ["id", "value"],
+    "categories.csv": ["id", "value"],
+    "learned_pick_modes.csv": ["id", "value", "is_random"],
+    "result_statuses.csv": ["id", "value", "result_key", "selected", "acceptance", "in_preference_analysis",
+                            "in_acceptance_analysis"],
+}
+# E9'un okumadığı, ama zip'te bulunan dosyalar (model doğruluğu ve listeler).
+C10_UNREAD_FILES = ("clothes.csv", "model_predictions.csv", "label_changes.csv", "subtypes.csv", "colors.csv",
+                    "tones.csv", "label_fields.csv", "label_change_stages.csv")
+
+
+def _as_c10(directory):
+    """Builder'ın yazdığı CSV'leri C10 sütun sırasına çevirir; E9'un okumadığı sütun ve dosyaları boş ekler."""
+    for file, columns in C10_COLUMNS.items():
+        path = directory / file
+        with path.open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=columns)
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({column: row.get(column, "") for column in columns})
+    for file in C10_UNREAD_FILES:
+        (directory / file).write_text("id\n", encoding="utf-8")
+    return directory
+
+
+class C10FormatTests(AnalysisTestCase):
+    """M9: 4. hafta planındaki C10 biçimi (katılımcı kodu K1, K2…, is_team, is_persona)."""
+
+    def test_mapping_reads_only_columns_c10_writes(self):
+        fmt = ExportFormat.load()
+        for name, table in fmt.files.items():
+            self.assertIn(table.file, C10_COLUMNS, name)
+            self.assertLessEqual(set(table.columns.values()), set(C10_COLUMNS[table.file]), table.file)
+
+    def test_participant_code_links_sessions_to_participants(self):
+        fmt = ExportFormat.load()
+        self.assertEqual(fmt.files["participants"].columns["id"], "participant_code")
+        self.assertEqual(fmt.files["comparison_sessions"].columns["user_id"], "participant_code")
+
+    def test_c10_shaped_zip_is_read_and_team_persona_are_separated(self):
+        builder = (ExportBuilder().participant("K1").participant("K2", is_team=True)
+                   .participant("K3", is_persona=True)
+                   .session("K1", ["OT"]).session("K2", ["KT"]).session("K3", ["HB", "KD"], changes={2: ["ust"]}))
+        directory = _as_c10(builder.write(self.tmp / "c10"))
+        archive = self.tmp / "export.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            for path in sorted(directory.iterdir()):
+                zf.write(path, f"export/{path.name}")
+        export = load_export(archive)
+        self.assertEqual([(c.user_id, c.result_key) for c in export.comparisons], [("K1", "OT")])
+        self.assertEqual((export.team_user_ids, export.persona_user_ids), (frozenset({"K2"}), frozenset({"K3"})))
+        everyone = load_export(archive, include_team=True, include_persona=True)
+        self.assertEqual({c.user_id for c in everyone.comparisons}, {"K1", "K2", "K3"})
+        self.assertEqual([c.main_changes for c in everyone.comparisons if c.result_key == "KD"], [1])
+        self.assertFalse(export.is_fake)
+
+    def test_session_of_unknown_participant_is_an_error(self):
+        # Katılımcı listesinde olmayan bir kod sessizce "gerçek" sayılırsa ekip hesabı ana analize sızar.
+        builder = ExportBuilder().participant("K1").session("K1", ["OT"]).session("K9", ["KT"])
+        with self.assertRaisesRegex(ValueError, "K9"):
+            self.load(builder)
+
+    def test_comparison_of_unknown_session_is_an_error(self):
+        builder = ExportBuilder().participant("K1").session("K1", ["OT"])
+        builder.comparisons.append({**builder.comparisons[0], "id": 2, "session_id": 7})
+        with self.assertRaisesRegex(ValueError, "comparison_sessions.*7"):
+            self.load(builder)
+
+    def test_fake_export_uses_participant_codes(self):
+        directory = write_fake_export(self.tmp / "f", seed=42)
+        export = load_export(directory, include_team=True, include_persona=True)
+        self.assertEqual({c.user_id for c in export.comparisons}, {f"K{i}" for i in range(1, 8)})
+        self.assertEqual((export.team_user_ids, export.persona_user_ids), (frozenset({"K6"}), frozenset({"K7"})))
+
+
 class FakeExportAndReportTests(AnalysisTestCase):
     def test_fake_export_is_deterministic_and_marked(self):
         a = write_fake_export(self.tmp / "a", seed=42)
