@@ -190,6 +190,13 @@ class BehaviourTests(RecommendEndpointTestCase):
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertEqual(response.json()["learnedPickMode"], "soguk_baslangic")
 
+    def test_t32_tenth_decision_ends_cold_start_through_endpoint(self):
+        # İlk 10 karar soğuk başlangıç; 10. karardan sonra model ya da keşif (M10, 3. madde).
+        body = request_body(wardrobe=SAMPLE_WARDROBE, history=SAMPLE_HISTORY[:10])
+        modes = {self.post(body, seed=seed).json()["learnedPickMode"] for seed in range(20)}
+        self.assertNotIn("soguk_baslangic", modes)
+        self.assertIn("model", modes)
+
     def test_t33_exploration_and_model_through_endpoint(self):
         # 12 sentetik karar, iki sınıf: tohuma göre %10 keşif, diğer durumda model.
         body = request_body(wardrobe=SAMPLE_WARDROBE, history=SAMPLE_HISTORY)
@@ -216,6 +223,50 @@ class BehaviourTests(RecommendEndpointTestCase):
         body = request_body()
         body["history"][0]["ruleOutfit"]["items"][0]["status"] = "silindi"
         self.assertEqual(self.post(body).status_code, 200)
+
+
+def context(**changes):
+    """Elle verilen bağlam (uygulamaya elle hava girme yolu yok; yalnız testte)."""
+    base = {"feelsLikeTemp": 9.0, "weatherCondition": "kapali", "timeOfDay": "ogle", "isDaytime": True,
+            "eventStyle": "gunluk", "wantsAccessories": True}
+    return {**base, **changes}
+
+
+class AccessoryThroughEndpointTests(RecommendEndpointTestCase):
+    """M10 (4. hafta planı) aksesuar örnekleri, T-27: /recommend cevabındaki accessoryIds.
+
+    Örnek dolapta aksesuar olarak yalnız atkı (34, gri) ve şapka (35, beyaz) var. Eşikler
+    `accessory_settings.json`'da: hissedilen < 10 °C soğuk grubu, > 20 °C + gündüz + güneşli sıcak grubu.
+    """
+
+    def accessories_for(self, **changes):
+        response = self.post(request_body(wardrobe=SAMPLE_WARDROBE, context=context(**changes)))
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["accessoryIds"]
+
+    def test_m10_9c_gives_scarf(self):
+        self.assertEqual(self.accessories_for(feelsLikeTemp=9.0), [34])
+
+    def test_m10_15c_gives_no_accessory_even_when_sunny(self):
+        # 10–20 °C arasında aksesuar gelmez; hata değil, beklenen davranış.
+        for condition in ("kapali", "gunesli"):
+            with self.subTest(condition=condition):
+                self.assertEqual(self.accessories_for(feelsLikeTemp=15.0, weatherCondition=condition), [])
+
+    def test_m10_22c_sunny_daytime_gives_hat(self):
+        self.assertEqual(self.accessories_for(feelsLikeTemp=22.0, weatherCondition="gunesli"), [35])
+
+    def test_m10_22c_sunny_evening_gives_no_hat(self):
+        self.assertEqual(self.accessories_for(feelsLikeTemp=22.0, weatherCondition="gunesli",
+                                              timeOfDay="aksam", isDaytime=False), [])
+
+    def test_m10_no_scarf_at_sport(self):
+        # Spor izin tablosunda atkı yok (bere, şapka, güneş gözlüğü var); dolapta bere yok.
+        self.assertEqual(self.accessories_for(feelsLikeTemp=9.0, eventStyle="spor"), [])
+
+    def test_m10_thresholds_are_strict_at_10_and_20(self):
+        self.assertEqual(self.accessories_for(feelsLikeTemp=10.0), [])
+        self.assertEqual(self.accessories_for(feelsLikeTemp=20.0, weatherCondition="gunesli"), [])
 
 
 class InvalidRequestTests(RecommendEndpointTestCase):
