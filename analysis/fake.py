@@ -10,7 +10,6 @@ eşlemeyle yazılır; klasöre `SAHTE_VERI.txt` işareti bırakılır, rapor gra
 import argparse
 import csv
 import random
-import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -46,7 +45,8 @@ def _learned_preference(learning_decisions: int, bias: float) -> float:
 def _simulate(rng: random.Random):
     participants, sessions, comparisons = [], [], []
     for index in range(REAL_PARTICIPANTS + 2):
-        user_id = str(uuid.UUID(int=rng.getrandbits(128), version=4))
+        user_id = f"K{index + 1}"  # C10: katılımcı kodu kayıt sırasıyla K1, K2…
+        rng.getrandbits(128)  # eski UUID çekimi; tohum 42'nin geri kalan sahte verisi değişmesin
         participants.append({"id": user_id, "is_team": index == REAL_PARTICIPANTS,
                              "is_persona": index == REAL_PARTICIPANTS + 1})
         bias = rng.uniform(-0.15, 0.15)

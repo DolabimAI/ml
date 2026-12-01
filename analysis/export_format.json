@@ -1,10 +1,10 @@
 {
-  "_note": "Seçilen yorum (28 Kas): dosya ve sütun adları api/db/001_schema.sql tablolarına göre. C10'un kesin biçimi 'DolabımAI C# API Uçları' 5. bölümünde; o bölüm gelince yalnız bu dosya güncellenir. Anahtar: iç ad, değer: CSV sütunu.",
+  "_note": "4. hafta planı (1 Ara) Z11 tablosuna göre: C10, 'DolabımAI C# API Uçları' 5. bölümüne uyar; participants.csv'ye is_team ve is_persona eklenir, kimlik sütunu participant_code (K1, K2…). Gerçek C10 zip'iyle henüz doğrulanmadı. Okuyucu fazla sütunu yok sayar, eksik sütunda hata verir. Anahtar: iç ad, değer: CSV sütunu.",
   "files": {
     "participants": {"file": "participants.csv", "columns": {
-      "id": "id", "is_team": "is_team", "is_persona": "is_persona"}},
+      "id": "participant_code", "is_team": "is_team", "is_persona": "is_persona"}},
     "comparison_sessions": {"file": "comparison_sessions.csv", "columns": {
-      "id": "id", "user_id": "user_id", "created_at": "created_at"}},
+      "id": "id", "user_id": "participant_code", "created_at": "created_at"}},
     "comparisons": {"file": "comparisons.csv", "columns": {
       "id": "id", "session_id": "session_id", "sequence_no": "sequence_no", "left_method_id": "left_method_id",
       "rule_outfit": "rule_outfit", "learned_outfit": "learned_outfit", "accessories": "accessories",
