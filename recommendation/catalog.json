@@ -6,7 +6,7 @@
       "db/002_seed_lookups.sql",
       "db/003_seed_subtypes.sql"
     ],
-    "note": "PR başlangıç değerleri; Onur'un D5 son onayı doğrulanmadı. Yerel test sözleşmesi, A3 API sözleşmesi değildir."
+    "note": "PR başlangıç değerleri. D5 kontrolü (M5, 2 Ara 2026): 35 alt tür satırı shared/subtypes.json, Ortak Kod Listesi tablosu ve api db/003_seed_subtypes.sql (bfce311) ile birebir aynı; 7 Aralık'ta (v1.0) donar. Yerel test sözleşmesi, A3 API sözleşmesi değildir."
   },
   "categories": [
     "ust",
