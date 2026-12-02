@@ -175,6 +175,23 @@ class LoadTests(AnalysisTestCase):
         self.assertEqual({c.user_id for c in load_export(directory, include_team=False).comparisons},
                          {USER_A})
 
+    def test_only_persona_or_team_keeps_just_those_accounts(self):
+        # M8: persona sonuçları gerçek katılımcılardan ayrı raporlanır.
+        builder = (ExportBuilder().participant(USER_A).participant(PERSONA, is_persona=True)
+                   .participant(TEAM, is_team=True)
+                   .session(USER_A, ["KT"]).session(PERSONA, ["OT", "OT"]).session(TEAM, ["KR"]))
+        builder.write(self.tmp / "export")
+        directory = self.tmp / "export"
+        self.assertEqual({c.user_id for c in load_export(directory, only="persona").comparisons}, {PERSONA})
+        self.assertEqual({c.user_id for c in load_export(directory, only="team").comparisons}, {TEAM})
+
+    def test_only_cannot_be_combined_with_include_or_unknown(self):
+        directory = ExportBuilder().participant(USER_A).session(USER_A, ["KT"]).write(self.tmp / "export")
+        for kwargs in ({"only": "persona", "include_team": True}, {"only": "persona", "include_persona": True},
+                       {"only": "gercek"}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                load_export(directory, **kwargs)
+
     def test_same_part_changed_twice_counts_as_one_part(self):
         # C7: alt parça 26 → 27 → 28 iki outfit_changes satırı yazar; değişen ana parça yine birdir.
         builder = ExportBuilder().participant(USER_A).session(
@@ -315,6 +332,36 @@ class LearningCurveTests(AnalysisTestCase):
         self.assertAlmostEqual(curve[1].learned_rate, 0.5)
         self.assertAlmostEqual(curve[1].neither_rate, 0.5)
 
+    def test_participants_have_their_own_crossover(self):
+        # Pencere 2. A: K K O O O → öğrenen [0, 0, .5, 1, 1], kural [1, 1, .5, 0, 0] → kesişme 4.
+        # B: O K O K → öğrenen [1, .5, .5, .5], kural [0, .5, .5, .5] → hep önde değil, kesişme yok.
+        builder = (ExportBuilder().participant(USER_A).participant(USER_B)
+                   .session(USER_A, ["KT", "KT", "OT", "OT", "OT"]).session(USER_B, ["OT", "KT", "OR", "KR"]))
+        people = {p.user_id: p for p in metrics.participants(self.load(builder).comparisons, window=2)}
+        a, b = people[USER_A], people[USER_B]
+        self.assertEqual((a.decisions, a.preference.counts["ogrenen"], a.preference.counts["kural"]), (5, 3, 2))
+        self.assertEqual(a.crossover, 4)
+        self.assertAlmostEqual(a.final_learned_rate, 1.0)
+        self.assertEqual((b.decisions, b.crossover), (4, None))
+        self.assertAlmostEqual(b.final_learned_rate, 0.5)
+        self.assertEqual([p.decision for p in a.curve], [1, 2, 3, 4, 5])
+
+    def test_participants_skip_non_preference_and_keep_code_order(self):
+        # TEPKISIZ ve AYNI_ karar sayılmaz; yalnız bunları olan katılımcı listede yok.
+        builder = (ExportBuilder().participant(USER_B).participant(USER_A).participant(TEAM)
+                   .session(USER_B, ["TP", "OT"]).session(USER_A, ["AT", "HB", "KT"]).session(TEAM, ["TP"]))
+        people = metrics.participants(self.load(builder).comparisons, window=10)
+        self.assertEqual([p.user_id for p in people], [USER_A, USER_B])
+        self.assertEqual([p.decisions for p in people], [2, 1])
+        self.assertEqual(people[0].preference.counts["yok"], 1)
+
+    def test_participant_codes_sort_naturally(self):
+        builder = ExportBuilder()
+        for code in ("K10", "K2", "K1"):
+            builder.participant(code).session(code, ["OT"])
+        self.assertEqual([p.user_id for p in metrics.participants(self.load(builder).comparisons, window=10)],
+                         ["K1", "K2", "K10"])
+
     def test_preference_by_bucket_uses_participant_order(self):
         builder = ExportBuilder().participant(USER_A).session(USER_A, ["KT", "KT", "OT", "OT", "OT"])
         buckets = metrics.preference_by_bucket(self.load(builder).comparisons, size=2)
@@ -442,7 +489,7 @@ class FakeExportAndReportTests(AnalysisTestCase):
         self.assertEqual(set(report), {"tum_kartlar", "yalnizca_model"})
         for section in report.values():
             self.assertEqual(set(section), {"tercih", "kabul", "degisiklik", "kacinci_cift", "ogrenme_egrisi",
-                                            "kesisme", "dilimler", "haftalar", "tek_kart"})
+                                            "kesisme", "dilimler", "haftalar", "tek_kart", "katilimcilar"})
         self.assertGreater(report["tum_kartlar"]["tek_kart"].count, 0)
         self.assertLess(report["yalnizca_model"]["tercih"].total, report["tum_kartlar"]["tercih"].total)
 
@@ -457,6 +504,26 @@ class FakeExportAndReportTests(AnalysisTestCase):
         summary = (out / "E9-ozet.csv").read_text(encoding="utf-8")
         self.assertIn("SAHTE", summary)
         self.assertIn("tercih_ogrenen", summary)
+        first = min(c.user_id for c in load_export(directory).comparisons)
+        self.assertIn(f"katilimci_{first}_kesisme", summary)
+        self.assertTrue((out / "E9-katilimci-egrileri.png").stat().st_size > 10_000)
+
+    def test_cli_only_persona_reports_just_the_persona(self):
+        # M8: persona sonuçları ayrı; sahte veride bir persona hesabı var.
+        directory = write_fake_export(self.tmp / "f", seed=42)
+        out = self.tmp / "out"
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            report_main(["--input", str(directory), "--output-dir", str(out), "--only", "persona"])
+        text = stdout.getvalue()
+        (persona,) = load_export(directory).persona_user_ids
+        others = {c.user_id for c in load_export(directory, include_team=True).comparisons}
+        self.assertIn("yalnız persona", text)
+        self.assertIn(persona, text)
+        summary = (out / "E9-ozet.csv").read_text(encoding="utf-8")
+        self.assertIn(f"katilimci_{persona}_karar", summary)
+        for other in others:
+            self.assertNotIn(other, text + summary)
 
     def test_cli_main_analysis_includes_team_by_default(self):
         # Varsayılan komut ana analizdir (ekip dahil, persona hariç); --include-team eski komutlar için aynı sonucu verir.
