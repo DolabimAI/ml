@@ -187,7 +187,8 @@ class LoadTests(AnalysisTestCase):
 
     def test_only_cannot_be_combined_with_include_or_unknown(self):
         directory = ExportBuilder().participant(USER_A).session(USER_A, ["KT"]).write(self.tmp / "export")
-        for kwargs in ({"only": "persona", "include_team": True}, {"only": "persona", "include_persona": True},
+        load_export(directory, only="persona", include_team=True)  # varsayılan değer: hata değil
+        for kwargs in ({"only": "persona", "include_team": False}, {"only": "persona", "include_persona": True},
                        {"only": "gercek"}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 load_export(directory, **kwargs)
@@ -524,6 +525,10 @@ class FakeExportAndReportTests(AnalysisTestCase):
         self.assertIn(f"katilimci_{persona}_karar", summary)
         for other in others:
             self.assertNotIn(other, text + summary)
+        for extra in ("--exclude-team", "--include-team", "--include-persona"):
+            with self.subTest(extra=extra), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit):
+                report_main(["--input", str(directory), "--output-dir", str(out), "--only", "persona", extra])
 
     def test_cli_main_analysis_includes_team_by_default(self):
         # Varsayılan komut ana analizdir (ekip dahil, persona hariç); --include-team eski komutlar için aynı sonucu verir.
