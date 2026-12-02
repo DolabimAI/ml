@@ -16,6 +16,7 @@ from pathlib import Path
 
 FAKE_MARKER = "SAHTE_VERI.txt"
 ACCEPTED_METHODS = ("kural", "ogrenen")
+ONLY_GROUPS = ("team", "persona")  # yalnız bu hesaplar (M8: persona sonuçları ayrı raporlanır)
 
 
 @dataclass(frozen=True)
@@ -119,7 +120,15 @@ def _rows(source: _Source, table: TableFormat) -> list[dict[str, str]]:
 
 
 def load_export(path: str | Path, *, include_team: bool = False, include_persona: bool = False,
-                export_format: ExportFormat | None = None) -> Export:
+                only: str | None = None, export_format: ExportFormat | None = None) -> Export:
+    """Dışa aktarmayı okur. Varsayılan: gerçek katılımcılar (ekip ve persona hariç).
+
+    `only="team"` ya da `only="persona"` yalnız o hesapları tutar; `include_*` ile birlikte verilemez.
+    """
+    if only is not None and only not in ONLY_GROUPS:
+        raise ValueError(f"only {', '.join(ONLY_GROUPS)} olmalı: {only!r}")
+    if only is not None and (include_team or include_persona):
+        raise ValueError("only, include_team ve include_persona ile birlikte kullanılamaz")
     fmt = export_format if export_format is not None else ExportFormat.load()
     source = _Source(Path(path))
     tables = {name: _rows(source, table) for name, table in fmt.files.items()}
@@ -130,7 +139,12 @@ def load_export(path: str | Path, *, include_team: bool = False, include_persona
                      if _bool(row["is_team"], "participants.is_team"))
     persona = frozenset(row["id"] for row in tables["participants"]
                         if _bool(row["is_persona"], "participants.is_persona"))
-    excluded = (frozenset() if include_team else team) | (frozenset() if include_persona else persona)
+    if only is None:
+        excluded = (frozenset() if include_team else team) | (frozenset() if include_persona else persona)
+        skipped = lambda user_id: user_id in excluded  # noqa: E731
+    else:
+        kept = team if only == "team" else persona
+        skipped = lambda user_id: user_id not in kept  # noqa: E731
     known = frozenset(row["id"] for row in tables["participants"])
     session_user = {int(row["id"]): row["user_id"] for row in tables["comparison_sessions"]}
     # Listede olmayan katılımcı sessizce "gerçek" sayılırsa ekip ya da persona hesabı ana analize sızar.
@@ -158,7 +172,7 @@ def load_export(path: str | Path, *, include_team: bool = False, include_persona
         if session_id not in session_user:
             raise ValueError(f"comparisons {row['id']}: oturum comparison_sessions içinde yok: {session_id}")
         user_id = session_user[session_id]
-        if user_id in excluded:
+        if skipped(user_id):
             continue
         status = lookup["result_statuses"][int(row["result_id"])]
         selected = _optional(status["selected"])

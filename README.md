@@ -354,12 +354,14 @@ Ayrıntılar [E7 rapor notunda](docs/E7-notes.md).
 `analysis/` C10'un dışa aktarmasını (klasör ya da `.zip`) okuyup tercih oranı, kabul oranı,
 değişiklik sayısı, kaçıncı çiftte kabul ve öğrenme eğrisini hesaplar. "Tüm kartlar" ve
 "yalnızca model" ayrı raporlanır; HICBIRI kabul oranına girmez (T-45); ekip ve persona
-hesapları varsayılan olarak çıkarılır. Pilot izlemesi için tek kart oranı da raporlanır.
+hesapları varsayılan olarak çıkarılır (`--only persona` yalnız onları raporlar). Her katılımcı için
+tercih, kendi öğrenme eğrisi ve kesişme noktası da çıkar. Pilot izlemesi için tek kart oranı da raporlanır.
 Şu an iskelettir ve **yalnız sahte veriyle** denenmiştir.
 
 ```bash
 python -m analysis.fake                                         # SAHTE dışa aktarma → data/analysis/sahte_export
-python -m analysis.report --input data/analysis/sahte_export    # özet CSV + grafik → data/analysis/
+python -m analysis.report --input data/analysis/sahte_export    # özet CSV + iki grafik → data/analysis/
+python -m analysis.report --input data/analysis/sahte_export --only persona   # M8: yalnız persona hesapları
 ```
 
 Dosya ve sütun adları [export_format.json](analysis/export_format.json) dosyasındadır ve C10'un
