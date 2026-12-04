@@ -84,6 +84,11 @@ curl http://127.0.0.1:8000/health
   kendiliğinden bağlar; `service/main.py`'ye dokunmak gerekmez. Ömer için: `recommendation/router.py`.
 - Ortak kodlar (35 alt tür, 13 renk, 3 ton) tek kaynak olan `shared/codes.json` dosyasındadır ve
   `service/codes.py` ile okunur. Kodlar C# ve öneri modülüyle harfi harfine aynı kalmalıdır.
+  Öneri ve görüntü ayarlarındaki kopyalar (nötr/canlı renk grubu, renk tonu aralıkları, aksesuar
+  alt türleri) `tests/test_code_lists.py` ile bu listeye bağlıdır. Üç depo karşılaştırması için
+  listeler düz metin dökülür: `python -m service.codes` (hepsi) ya da
+  `python -m service.codes subtypes|colors|tones` (satır başına bir kod; ör.
+  `diff <(python -m service.codes colors) api_colors.txt`).
 - Ayarlar `.env` dosyasından okunur (`service/config.py`). Gerçek `.env` depoya girmez.
 - Python veritabanına bağlanmaz; görüntü modülü yalnızca görsel deposuna yazar.
 
