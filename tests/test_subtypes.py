@@ -53,6 +53,21 @@ class SubtypesTest(unittest.TestCase):
                 any(r["category"] == "dis" and r["min_temp"] <= t <= r["max_temp"] for r in ROWS), t
             )
 
+    def test_m5_december_cold_narrows_candidates(self):
+        """M5 (D5 onayı): Aralık soğuğunda aday daralması bilinen bir sınırlılıktır (E1 notu).
+
+        Hissedilen 5 °C'nin altında tek parça ve etek, −10 °C'nin altında bot dışında ayakkabı
+        aday olmaz. Değer değişirse bu test kırılır; D5 7 Aralık'ta donduğu için bilerek değişmeli.
+        """
+        def passing(category, t):
+            return {r["value"] for r in ROWS if r["category"] == category and r["min_temp"] <= t <= r["max_temp"]}
+
+        self.assertEqual(passing("tek_parca", 4), set())
+        self.assertEqual(passing("alt", 4), {"kot", "kumas_pantolon", "esofman_alti", "tayt"})
+        self.assertEqual(passing("ayakkabi", 4), {"spor_ayakkabi", "klasik_ayakkabi", "bot"})
+        self.assertEqual(passing("ayakkabi", -11), {"bot"})
+        self.assertEqual(passing("dis", 4), {"mont", "kaban"})  # yağmurluk 5 °C altında gelmez; mont ıslakta tercih
+
     def test_matches_recommendation_catalog(self):
         cat = json.loads((ROOT / "recommendation" / "catalog.json").read_text(encoding="utf-8"))["subtypes"]
         self.assertEqual(sorted(cat, key=lambda r: r["value"]), sorted(ROWS, key=lambda r: r["value"]))
