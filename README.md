@@ -133,6 +133,11 @@ Bu bölüm yeni bir bilgisayarda (Mac veya Windows) `/analyze` ucunu çalıştı
    İlk açılış bu yüzden dakikalar sürebilir; sonraki açılışlar önbellekten yüklenir. Önceden indirmek için servisi bir kez açıp `GET /health` cevabını beklemek yeterlidir.
 4. Servisi başlatın (depo kökünde): `python -m uvicorn service.main:app --host 127.0.0.1 --port 8000`.
 5. Denemek için: `curl http://127.0.0.1:8000/health`, ardından aşağıdaki `/analyze` örneği.
+6. Öneri uçlarını hızlı kontrol (ayrı terminalde; C# `Python:BaseUrl` ile aynı adres):
+   `python -m recommendation.smoke --url http://127.0.0.1:8000`. Sözleşme örnekleriyle `/health`,
+   `/recommend` (iki kart, aday yok, hatalı gövde) ve `/swap` istekleri atılır; her biri için HTTP kodu,
+   kısa cevap ve süre yazılır. Veritabanına ve görsel deposuna bir şey yazılmaz. Çıkış kodu 0 hepsi geçti,
+   1 en az biri geçmedi, 2 servise bağlanılamadı.
 
 **Bellek ölçümü.** Servis açık ve boştayken ve bir `/analyze` isteğinden sonra süreç belleğine bakın.
 Mac/Linux: `ps -o rss= -p <PID>` (KB cinsinden). Windows: Görev Yöneticisi'nde `python.exe` satırının "Bellek" değeri.
