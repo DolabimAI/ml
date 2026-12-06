@@ -153,7 +153,8 @@ Başka bilgisayardaki değer buradan tahmin edilmez; her bilgisayar kendi satır
 
 | Bilgisayar | Boşta MB | /analyze sonrası MB | İlk istek sn | Medyan sn | En uzun sn |
 |---|---|---|---|---|---|
-| _henüz ölçülmedi_ | | | | | |
+| AMD Ryzen 5 5600, Windows 11 (29 Kasım, ön ölçüm; ölçüm sırasında CPU %100 görünüyordu, RAM değeri eklenecek) | 1340 | 1993 | 9,26 | 8,74 | 12,27 |
+| _ikinci bilgisayar (T-40, T-42 için en az iki satır gerekir)_ | | | | | |
 
 **Sık sorunlar**
 
