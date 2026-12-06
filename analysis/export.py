@@ -118,8 +118,10 @@ def _rows(source: _Source, table: TableFormat) -> list[dict[str, str]]:
     return [{internal: row[column] for internal, column in table.columns.items()} for row in reader]
 
 
-def load_export(path: str | Path, *, include_team: bool = False, include_persona: bool = False,
+def load_export(path: str | Path, *, include_team: bool = True, include_persona: bool = False,
                 export_format: ExportFormat | None = None) -> Export:
+    """Dışa aktarmayı okur. Varsayılan ana analizdir: persona hesapları çıkarılır, ekip hesapları
+    dahildir (6 Aralık kararı: kullanıcı çalışmasının katılımcıları ekip üyeleri)."""
     fmt = export_format if export_format is not None else ExportFormat.load()
     source = _Source(Path(path))
     tables = {name: _rows(source, table) for name, table in fmt.files.items()}
@@ -131,7 +133,12 @@ def load_export(path: str | Path, *, include_team: bool = False, include_persona
     persona = frozenset(row["id"] for row in tables["participants"]
                         if _bool(row["is_persona"], "participants.is_persona"))
     excluded = (frozenset() if include_team else team) | (frozenset() if include_persona else persona)
+    known = frozenset(row["id"] for row in tables["participants"])
     session_user = {int(row["id"]): row["user_id"] for row in tables["comparison_sessions"]}
+    # Listede olmayan katılımcı sessizce "gerçek" sayılırsa ekip ya da persona hesabı ana analize sızar.
+    unknown = sorted(set(session_user.values()) - known)
+    if unknown:
+        raise ValueError(f"comparison_sessions içindeki katılımcı participants içinde yok: {', '.join(unknown)}")
 
     # Kombinde her ana yerde (ust, alt, tek_parca, dis, ayakkabi) bir parça vardır; aynı yerin
     # art arda değişmesi (26 → 27 → 28) tek parça değişikliğidir.
@@ -150,6 +157,8 @@ def load_export(path: str | Path, *, include_team: bool = False, include_persona
     comparisons = []
     for row in tables["comparisons"]:
         session_id = int(row["session_id"])
+        if session_id not in session_user:
+            raise ValueError(f"comparisons {row['id']}: oturum comparison_sessions içinde yok: {session_id}")
         user_id = session_user[session_id]
         if user_id in excluded:
             continue

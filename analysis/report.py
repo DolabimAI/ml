@@ -1,7 +1,8 @@
 """E9: dışa aktarmadan bütün ölçütleri hesaplar; özet CSV ve öğrenme eğrisi grafiği yazar.
 
 "Tüm kartlar" ve "yalnızca model" (öğrenen kartın modelle seçildiği karşılaştırmalar) ayrı
-raporlanır. Ekip ve persona hesapları varsayılan olarak çıkarılır.
+raporlanır. Varsayılan ana analizdir: persona hesapları çıkarılır, ekip hesapları dahildir
+(katılımcılar ekip üyeleri). `--exclude-team` yalnız gerçek hesapları bırakır.
 
     python -m analysis.report --input <klasör ya da .zip> --output-dir data/analysis
 """
@@ -112,7 +113,7 @@ def _population(include_team: bool, include_persona: bool) -> str:
 
 
 def plot_learning_curve(report: dict[str, dict], path: Path, *, window: int, is_fake: bool,
-                        population: str = _population(False, False)) -> None:
+                        population: str = _population(True, False)) -> None:
     """Tek grafik: tüm kartlarda öğrenen ve kural kartının kayan penceredeki seçilme payı."""
     import matplotlib
     matplotlib.use("Agg")
@@ -168,8 +169,13 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="E9 analiz raporu.")
     parser.add_argument("--input", required=True, help="C10 dışa aktarması: klasör ya da .zip")
     parser.add_argument("--output-dir", default="data/analysis")
-    parser.add_argument("--include-team", action="store_true", help="Ekip hesaplarını da dahil et")
+    team = parser.add_mutually_exclusive_group()
+    team.add_argument("--exclude-team", dest="include_team", action="store_false",
+                      help="Ekip hesaplarını çıkar (yalnız gerçek hesaplar)")
+    team.add_argument("--include-team", dest="include_team", action="store_true",
+                      help="Ekip hesapları dahil; varsayılan budur, eski komutlar için duruyor")
     parser.add_argument("--include-persona", action="store_true", help="Persona hesaplarını da dahil et")
+    parser.set_defaults(include_team=True)
     args = parser.parse_args(argv)
 
     settings = AnalysisSettings.load()

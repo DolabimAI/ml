@@ -8,6 +8,7 @@ import contextlib
 import csv
 import io
 import json
+import re
 import tempfile
 import unittest
 import zipfile
@@ -152,24 +153,27 @@ class LoadTests(AnalysisTestCase):
         self.assertEqual((ot.user_id, ot.selected, ot.acceptance, ot.pick_mode), (USER_A, "ogrenen", "temiz", "model"))
         self.assertTrue(ot.in_preference and ot.in_acceptance)
 
-    def test_team_accounts_are_excluded_by_default(self):
+    def test_team_accounts_are_included_by_default(self):
+        # 6 Aralık kararı: kullanıcı çalışmasının katılımcıları ekip üyeleri; ana analiz onları içerir.
         builder = (ExportBuilder().participant(USER_A).participant(TEAM, is_team=True)
                    .session(USER_A, ["KT"]).session(TEAM, ["OT", "OT"]))
-        self.assertEqual({c.user_id for c in self.load(builder).comparisons}, {USER_A})
-        self.assertEqual(len(load_export(self.tmp / "export", include_team=True).comparisons), 3)
+        self.assertEqual(len(self.load(builder).comparisons), 3)
+        only_real = load_export(self.tmp / "export", include_team=False)
+        self.assertEqual({c.user_id for c in only_real.comparisons}, {USER_A})
+        self.assertEqual(only_real.team_user_ids, frozenset({TEAM}))
 
     def test_persona_accounts_are_excluded_by_default(self):
         builder = (ExportBuilder().participant(USER_A).participant(PERSONA, is_persona=True)
                    .participant(TEAM, is_team=True)
                    .session(USER_A, ["KT"]).session(PERSONA, ["OT", "OT"]).session(TEAM, ["KR"]))
         export = self.load(builder)
-        self.assertEqual({c.user_id for c in export.comparisons}, {USER_A})
+        self.assertEqual({c.user_id for c in export.comparisons}, {USER_A, TEAM})
         self.assertEqual(export.persona_user_ids, frozenset({PERSONA}))
         directory = self.tmp / "export"
         self.assertEqual({c.user_id for c in load_export(directory, include_persona=True).comparisons},
-                         {USER_A, PERSONA})
-        self.assertEqual({c.user_id for c in load_export(directory, include_team=True).comparisons},
-                         {USER_A, TEAM})
+                         {USER_A, PERSONA, TEAM})
+        self.assertEqual({c.user_id for c in load_export(directory, include_team=False).comparisons},
+                         {USER_A})
 
     def test_same_part_changed_twice_counts_as_one_part(self):
         # C7: alt parça 26 → 27 → 28 iki outfit_changes satırı yazar; değişen ana parça yine birdir.
@@ -318,6 +322,96 @@ class LearningCurveTests(AnalysisTestCase):
         self.assertEqual([b.result.counts["ogrenen"] for b in buckets], [0, 2, 1])
 
 
+# 4. hafta planı (1 Aralık) Z11 tablosu: C10'un yazacağı sütunlar ("C# API Uçları" 5. bölüm +
+# Ömer'in okuyucusu için is_team, is_persona). Liste tablolarında Ömer'in sütun adları aynen kalır.
+C10_COLUMNS = {
+    "participants.csv": ["participant_code", "age_at_start", "type", "is_deleted", "is_team", "is_persona"],
+    "comparison_sessions.csv": ["id", "participant_code", "city_id", "district_id", "target_date",
+                                "time_of_day_id", "event_style_id", "wants_accessories", "feels_like_temp",
+                                "weather_condition_id", "created_at"],
+    "comparisons.csv": ["id", "session_id", "sequence_no", "left_method_id", "rule_outfit", "learned_outfit",
+                        "accessories", "result_id", "learned_pick_mode_id", "final_outfit", "created_at",
+                        "selected_at", "completed_at"],
+    "outfit_changes.csv": ["id", "comparison_id", "order_no", "category_id", "method_id", "old_item_id",
+                           "new_item_id", "created_at"],
+    "methods.csv": ["id", "value"],
+    "categories.csv": ["id", "value"],
+    "learned_pick_modes.csv": ["id", "value", "is_random"],
+    "result_statuses.csv": ["id", "value", "result_key", "selected", "acceptance", "in_preference_analysis",
+                            "in_acceptance_analysis"],
+}
+# E9'un okumadığı, ama zip'te bulunan dosyalar (model doğruluğu ve listeler).
+C10_UNREAD_FILES = ("clothes.csv", "model_predictions.csv", "label_changes.csv", "subtypes.csv", "colors.csv",
+                    "tones.csv", "label_fields.csv", "label_change_stages.csv")
+
+
+def _as_c10(directory):
+    """Builder'ın yazdığı CSV'leri C10 sütun sırasına çevirir; E9'un okumadığı sütun ve dosyaları boş ekler."""
+    for file, columns in C10_COLUMNS.items():
+        path = directory / file
+        with path.open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=columns)
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({column: row.get(column, "") for column in columns})
+    for file in C10_UNREAD_FILES:
+        (directory / file).write_text("id\n", encoding="utf-8")
+    return directory
+
+
+class C10FormatTests(AnalysisTestCase):
+    """M9: 4. hafta planındaki C10 biçimi (katılımcı kodu K1, K2…, is_team, is_persona)."""
+
+    def test_mapping_reads_only_columns_c10_writes(self):
+        fmt = ExportFormat.load()
+        for name, table in fmt.files.items():
+            self.assertIn(table.file, C10_COLUMNS, name)
+            self.assertLessEqual(set(table.columns.values()), set(C10_COLUMNS[table.file]), table.file)
+
+    def test_participant_code_links_sessions_to_participants(self):
+        fmt = ExportFormat.load()
+        self.assertEqual(fmt.files["participants"].columns["id"], "participant_code")
+        self.assertEqual(fmt.files["comparison_sessions"].columns["user_id"], "participant_code")
+
+    def test_c10_shaped_zip_is_read_and_team_persona_are_separated(self):
+        builder = (ExportBuilder().participant("K1").participant("K2", is_team=True)
+                   .participant("K3", is_persona=True)
+                   .session("K1", ["OT"]).session("K2", ["KT"]).session("K3", ["HB", "KD"], changes={2: ["ust"]}))
+        directory = _as_c10(builder.write(self.tmp / "c10"))
+        archive = self.tmp / "export.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            for path in sorted(directory.iterdir()):
+                zf.write(path, f"export/{path.name}")
+        export = load_export(archive)
+        self.assertEqual([(c.user_id, c.result_key) for c in export.comparisons], [("K1", "OT"), ("K2", "KT")])
+        self.assertEqual([c.user_id for c in load_export(archive, include_team=False).comparisons], ["K1"])
+        self.assertEqual((export.team_user_ids, export.persona_user_ids), (frozenset({"K2"}), frozenset({"K3"})))
+        everyone = load_export(archive, include_team=True, include_persona=True)
+        self.assertEqual({c.user_id for c in everyone.comparisons}, {"K1", "K2", "K3"})
+        self.assertEqual([c.main_changes for c in everyone.comparisons if c.result_key == "KD"], [1])
+        self.assertFalse(export.is_fake)
+
+    def test_session_of_unknown_participant_is_an_error(self):
+        # Katılımcı listesinde olmayan bir kod sessizce "gerçek" sayılırsa ekip hesabı ana analize sızar.
+        builder = ExportBuilder().participant("K1").session("K1", ["OT"]).session("K9", ["KT"])
+        with self.assertRaisesRegex(ValueError, "K9"):
+            self.load(builder)
+
+    def test_comparison_of_unknown_session_is_an_error(self):
+        builder = ExportBuilder().participant("K1").session("K1", ["OT"])
+        builder.comparisons.append({**builder.comparisons[0], "id": 2, "session_id": 7})
+        with self.assertRaisesRegex(ValueError, "comparison_sessions.*7"):
+            self.load(builder)
+
+    def test_fake_export_uses_participant_codes(self):
+        directory = write_fake_export(self.tmp / "f", seed=42)
+        export = load_export(directory, include_team=True, include_persona=True)
+        self.assertEqual({c.user_id for c in export.comparisons}, {f"K{i}" for i in range(1, 8)})
+        self.assertEqual((export.team_user_ids, export.persona_user_ids), (frozenset({"K6"}), frozenset({"K7"})))
+
+
 class FakeExportAndReportTests(AnalysisTestCase):
     def test_fake_export_is_deterministic_and_marked(self):
         a = write_fake_export(self.tmp / "a", seed=42)
@@ -330,8 +424,8 @@ class FakeExportAndReportTests(AnalysisTestCase):
 
     def test_fake_export_uses_every_result_code_and_has_a_team_account(self):
         directory = write_fake_export(self.tmp / "f", seed=42)
-        everyone = load_export(directory, include_team=True)
-        self.assertGreater(len(everyone.comparisons), len(load_export(directory).comparisons))
+        everyone = load_export(directory)
+        self.assertGreater(len(everyone.comparisons), len(load_export(directory, include_team=False).comparisons))
         keys = {c.result_key for c in everyone.comparisons}
         self.assertLessEqual({"KS", "OS", "KT", "KD", "KR", "OT", "OD", "OR", "HB", "AT", "TP"}, keys)
 
@@ -363,6 +457,25 @@ class FakeExportAndReportTests(AnalysisTestCase):
         summary = (out / "E9-ozet.csv").read_text(encoding="utf-8")
         self.assertIn("SAHTE", summary)
         self.assertIn("tercih_ogrenen", summary)
+
+    def test_cli_main_analysis_includes_team_by_default(self):
+        # Varsayılan komut ana analizdir (ekip dahil, persona hariç); --include-team eski komutlar için aynı sonucu verir.
+        directory = write_fake_export(self.tmp / "f", seed=42)
+
+        def preference_total(*flags):
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                report_main(["--input", str(directory), "--output-dir", str(self.tmp / "out"), *flags])
+            return int(re.search(r"(\d+) tercih kararı", stdout.getvalue()).group(1))
+
+        everyone_but_persona = sum(c.in_preference for c in load_export(directory).comparisons)
+        only_real = sum(c.in_preference for c in load_export(directory, include_team=False).comparisons)
+        self.assertLess(only_real, everyone_but_persona)
+        self.assertEqual(preference_total(), everyone_but_persona)
+        self.assertEqual(preference_total("--include-team"), everyone_but_persona)
+        self.assertEqual(preference_total("--exclude-team"), only_real)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            report_main(["--input", str(directory), "--include-team", "--exclude-team"])
 
 
 if __name__ == "__main__":
