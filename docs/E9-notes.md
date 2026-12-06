@@ -109,7 +109,7 @@ Sahte veride çıkan sayılar yalnız kodun çalıştığını gösterir; hiçbi
 
 ## Doğrulama
 
-Bütün paket: **347 test geçti, 1 atlandı.** Bunların **38'i E9** testidir; beklenen değerler
+Bütün paket: **371 test geçti, 1 atlandı.** Bunların **38'i E9** testidir; beklenen değerler
 elle hesaplanmış küçük dışa aktarmalardır.
 
 | Alan | Doğrulanan davranış |
