@@ -9,7 +9,7 @@ Fotoğraflar ve `labels.csv` (`dosya,alt_tur,renk`) depoya yüklenmez (`data/` `
 
 | Alan | Değer |
 |---|---|
-| Bilgisayar / işletim sistemi | AMD Ryzen 5 5600 (6 çekirdek), Windows 11 |
+| Bilgisayar / işletim sistemi | AMD Ryzen 5 5600 (6 çekirdek), 16 GB RAM (15,9 GB kullanılabilir), Windows 11 |
 | Python sürümü | 3.13 |
 | `transformers` / `torch` sürümleri | 5.23.0 / 2.15.0 (`pip show` ile teyit edildi, 6 Aralık) |
 | Tarih | 29 Kasım 2026 |
