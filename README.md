@@ -353,8 +353,8 @@ Ayrıntılar [E7 rapor notunda](docs/E7-notes.md).
 
 `analysis/` C10'un dışa aktarmasını (klasör ya da `.zip`) okuyup tercih oranı, kabul oranı,
 değişiklik sayısı, kaçıncı çiftte kabul ve öğrenme eğrisini hesaplar. "Tüm kartlar" ve
-"yalnızca model" ayrı raporlanır; HICBIRI kabul oranına girmez (T-45); ekip ve persona
-hesapları varsayılan olarak çıkarılır. Pilot izlemesi için tek kart oranı da raporlanır.
+"yalnızca model" ayrı raporlanır; HICBIRI kabul oranına girmez (T-45); persona hesapları
+varsayılan olarak çıkarılır, ekip hesapları dahildir (katılımcılar ekip üyeleri; `--exclude-team` ile çıkarılır). Pilot izlemesi için tek kart oranı da raporlanır.
 Şu an iskelettir ve **yalnız sahte veriyle** denenmiştir.
 
 ```bash
@@ -363,12 +363,13 @@ python -m analysis.report --input data/analysis/sahte_export    # özet CSV + gr
 ```
 
 Dosya ve sütun adları [export_format.json](analysis/export_format.json) dosyasındadır ve C10'un
-planlanan biçimine (katılımcı kodu `participant_code`, `is_team`, `is_persona`) göredir; gerçek C10
-zip'iyle henüz doğrulanmadı. Gerçek dışa aktarma (anahtar Zehra'dan, depoya girmez):
+biçimine (katılımcı kodu `participant_code`, `is_team`, `is_persona`) göredir ve C10 zip'iyle
+doğrulandı (api #19). Gerçek dışa aktarma (anahtar özelden gelir, depoya girmez):
 
 ```bash
 curl -H "X-Admin-Key: <anahtar>" http://<IP>:5076/api/admin/export -o data/analysis/export.zip
-python -m analysis.report --input data/analysis/export.zip --include-team   # pilot: ekip hesapları dahil
+python -m analysis.report --input data/analysis/export.zip                  # ana analiz: persona hariç herkes
+python -m analysis.report --input data/analysis/export.zip --exclude-team   # yalnız gerçek hesaplar
 ```
 
 Ayrıntılar [E9 rapor notunda](docs/E9-notes.md).

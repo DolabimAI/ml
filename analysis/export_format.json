@@ -1,5 +1,5 @@
 {
-  "_note": "4. hafta planı (1 Ara) Z11 tablosuna göre: C10, 'DolabımAI C# API Uçları' 5. bölümüne uyar; participants.csv'ye is_team ve is_persona eklenir, kimlik sütunu participant_code (K1, K2…). Gerçek C10 zip'iyle henüz doğrulanmadı. Okuyucu fazla sütunu yok sayar, eksik sütunda hata verir. Anahtar: iç ad, değer: CSV sütunu.",
+  "_note": "4. hafta planı (1 Ara) Z11 tablosuna göre: C10, 'DolabımAI C# API Uçları' 5. bölümüne uyar; participants.csv'de is_team ve is_persona var, kimlik sütunu participant_code (K1, K2…). C10 (api #19) ile doğrulandı, 5 Ara 2026: sütun adları birebir, gerçek test zip'i hatasız okundu. Okuyucu fazla sütunu yok sayar, eksik sütunda hata verir. Anahtar: iç ad, değer: CSV sütunu.",
   "files": {
     "participants": {"file": "participants.csv", "columns": {
       "id": "participant_code", "is_team": "is_team", "is_persona": "is_persona"}},

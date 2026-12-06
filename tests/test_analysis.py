@@ -8,6 +8,7 @@ import contextlib
 import csv
 import io
 import json
+import re
 import tempfile
 import unittest
 import zipfile
@@ -152,24 +153,27 @@ class LoadTests(AnalysisTestCase):
         self.assertEqual((ot.user_id, ot.selected, ot.acceptance, ot.pick_mode), (USER_A, "ogrenen", "temiz", "model"))
         self.assertTrue(ot.in_preference and ot.in_acceptance)
 
-    def test_team_accounts_are_excluded_by_default(self):
+    def test_team_accounts_are_included_by_default(self):
+        # 6 Aralık kararı: kullanıcı çalışmasının katılımcıları ekip üyeleri; ana analiz onları içerir.
         builder = (ExportBuilder().participant(USER_A).participant(TEAM, is_team=True)
                    .session(USER_A, ["KT"]).session(TEAM, ["OT", "OT"]))
-        self.assertEqual({c.user_id for c in self.load(builder).comparisons}, {USER_A})
-        self.assertEqual(len(load_export(self.tmp / "export", include_team=True).comparisons), 3)
+        self.assertEqual(len(self.load(builder).comparisons), 3)
+        only_real = load_export(self.tmp / "export", include_team=False)
+        self.assertEqual({c.user_id for c in only_real.comparisons}, {USER_A})
+        self.assertEqual(only_real.team_user_ids, frozenset({TEAM}))
 
     def test_persona_accounts_are_excluded_by_default(self):
         builder = (ExportBuilder().participant(USER_A).participant(PERSONA, is_persona=True)
                    .participant(TEAM, is_team=True)
                    .session(USER_A, ["KT"]).session(PERSONA, ["OT", "OT"]).session(TEAM, ["KR"]))
         export = self.load(builder)
-        self.assertEqual({c.user_id for c in export.comparisons}, {USER_A})
+        self.assertEqual({c.user_id for c in export.comparisons}, {USER_A, TEAM})
         self.assertEqual(export.persona_user_ids, frozenset({PERSONA}))
         directory = self.tmp / "export"
         self.assertEqual({c.user_id for c in load_export(directory, include_persona=True).comparisons},
-                         {USER_A, PERSONA})
-        self.assertEqual({c.user_id for c in load_export(directory, include_team=True).comparisons},
-                         {USER_A, TEAM})
+                         {USER_A, PERSONA, TEAM})
+        self.assertEqual({c.user_id for c in load_export(directory, include_team=False).comparisons},
+                         {USER_A})
 
     def test_same_part_changed_twice_counts_as_one_part(self):
         # C7: alt parça 26 → 27 → 28 iki outfit_changes satırı yazar; değişen ana parça yine birdir.
@@ -381,7 +385,8 @@ class C10FormatTests(AnalysisTestCase):
             for path in sorted(directory.iterdir()):
                 zf.write(path, f"export/{path.name}")
         export = load_export(archive)
-        self.assertEqual([(c.user_id, c.result_key) for c in export.comparisons], [("K1", "OT")])
+        self.assertEqual([(c.user_id, c.result_key) for c in export.comparisons], [("K1", "OT"), ("K2", "KT")])
+        self.assertEqual([c.user_id for c in load_export(archive, include_team=False).comparisons], ["K1"])
         self.assertEqual((export.team_user_ids, export.persona_user_ids), (frozenset({"K2"}), frozenset({"K3"})))
         everyone = load_export(archive, include_team=True, include_persona=True)
         self.assertEqual({c.user_id for c in everyone.comparisons}, {"K1", "K2", "K3"})
@@ -419,8 +424,8 @@ class FakeExportAndReportTests(AnalysisTestCase):
 
     def test_fake_export_uses_every_result_code_and_has_a_team_account(self):
         directory = write_fake_export(self.tmp / "f", seed=42)
-        everyone = load_export(directory, include_team=True)
-        self.assertGreater(len(everyone.comparisons), len(load_export(directory).comparisons))
+        everyone = load_export(directory)
+        self.assertGreater(len(everyone.comparisons), len(load_export(directory, include_team=False).comparisons))
         keys = {c.result_key for c in everyone.comparisons}
         self.assertLessEqual({"KS", "OS", "KT", "KD", "KR", "OT", "OD", "OR", "HB", "AT", "TP"}, keys)
 
@@ -452,6 +457,25 @@ class FakeExportAndReportTests(AnalysisTestCase):
         summary = (out / "E9-ozet.csv").read_text(encoding="utf-8")
         self.assertIn("SAHTE", summary)
         self.assertIn("tercih_ogrenen", summary)
+
+    def test_cli_main_analysis_includes_team_by_default(self):
+        # Varsayılan komut ana analizdir (ekip dahil, persona hariç); --include-team eski komutlar için aynı sonucu verir.
+        directory = write_fake_export(self.tmp / "f", seed=42)
+
+        def preference_total(*flags):
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                report_main(["--input", str(directory), "--output-dir", str(self.tmp / "out"), *flags])
+            return int(re.search(r"(\d+) tercih kararı", stdout.getvalue()).group(1))
+
+        everyone_but_persona = sum(c.in_preference for c in load_export(directory).comparisons)
+        only_real = sum(c.in_preference for c in load_export(directory, include_team=False).comparisons)
+        self.assertLess(only_real, everyone_but_persona)
+        self.assertEqual(preference_total(), everyone_but_persona)
+        self.assertEqual(preference_total("--include-team"), everyone_but_persona)
+        self.assertEqual(preference_total("--exclude-team"), only_real)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            report_main(["--input", str(directory), "--include-team", "--exclude-team"])
 
 
 if __name__ == "__main__":

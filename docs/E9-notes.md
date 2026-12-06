@@ -8,8 +8,9 @@ oranı, değişiklik sayısı, kaçıncı çiftte kabul ve öğrenme eğrisi. Ar
 bir grafik yazıyor. "Tüm kartlar" ile "yalnızca model" ayrı raporlanıyor.
 
 **Şu an yalnız sahte veriyle denendi. Sahte dışa aktarma gerçek kullanıcı verisi değildir;
-sayıları tezde sonuç olarak kullanılmaz.** Gerçek CSV, C10 ile (Zehra, 2 Aralık) gelecek.
-Kod pilot verisiyle (30 Kasım – 5 Aralık) denenecek, çalışma verisiyle (7–14 Aralık) koşulacak.
+sayıları tezde sonuç olarak kullanılmaz.** C10 (api #19, 5 Aralık) birleşti; gerçek test verisiyle
+alınan zip bu kodla hatasız okundu (biçim denemesi, sayılar sonuç değildir). Kod çalışma verisiyle
+(7–14 Aralık) koşulacak.
 
 **Biçim C10'un planlanan sütunlarına göre (2 Aralık, M9).** İskelet ilk yazıldığında dosya ve
 sütun adları `api/db/001_schema.sql` tablolarından seçilmişti. 1 Aralık kararıyla C10, "DolabımAI
@@ -24,7 +25,7 @@ C# API Uçları" belgesinin 5. bölümüne uyuyor. Kimlik sütunu `user_id` yeri
 ```mermaid
 flowchart LR
     A["C10 dışa aktarması<br/>(klasör ya da .zip)"] --> B["export.py<br/>export_format.json ile okuma"]
-    B --> C["Liste id'leri koda çevrilir<br/>ekip ve persona hesapları çıkarılır"]
+    B --> C["Liste id'leri koda çevrilir<br/>persona hesapları çıkarılır"]
     C --> D["metrics.py"]
     D --> E["Tüm kartlar"]
     D --> F["Yalnızca model<br/>(pick_mode = model)"]
@@ -46,7 +47,7 @@ flowchart LR
 
 | Dosya | Kullanılan sütunlar | Neden |
 | --- | --- | --- |
-| `participants.csv` | `participant_code`, `is_team`, `is_persona` | Ekip hesapları (3. hafta planı, 4. hafta pilotu) ve persona hesapları (E8 elle testi) ana analize girmez |
+| `participants.csv` | `participant_code`, `is_team`, `is_persona` | Persona hesapları (E8 elle testi) ana analize girmez; ekip hesapları girer (katılımcılar ekip üyeleri), `--exclude-team` ile ayrılabilir |
 | `comparison_sessions.csv` | `id`, `participant_code`, `created_at` | Karşılaştırmayı katılımcıya bağlar |
 | `comparisons.csv` | `id`, `session_id`, `sequence_no`, `result_id`, `learned_pick_mode_id`, `created_at`, `rule_outfit`, `learned_outfit` (+ diğer sütunlar okunur, kullanılmaz) | Sonuç, çift sırası, seçilme biçimi, zaman; iki kombin tek kart için |
 | `outfit_changes.csv` | `comparison_id`, `category_id` (+ diğerleri) | Değişiklik sayısı; aksesuar ayrı sayılır |
@@ -87,8 +88,9 @@ seçildiği karşılaştırmalardır (`learned_pick_mode = model`); keşif ve so
 | Aksesuar değişikliğinin ayırt edilmesi | Kategorisi `aksesuar` olan satırlar | C7 aynı ayrımı yöntem (`ortak_kural`) üzerinden yapıyor; E5'te aksesuar değiştirme yalnız `ortak_kural` ile olduğundan ikisi aynı sonucu verir |
 | Kaçıncı çift, tek kart | Tek kartla (AYNI_) biten oturumda kabul sayılmaz | AYNI_ analize girmez; o oturumda tercih kararı varsa "kabulsüz" sayılır |
 | Öğrenme eğrisinin x ekseni | Katılımcının kaçıncı tercih kararı (zaman sırası) | E10'un sentetik grafiğiyle karşılaştırılabilsin |
-| Ekip hesapları | Varsayılan olarak çıkarılır; `--include-team` ile dahil | 3. hafta planı: "ana analize girmez" |
+| Ekip hesapları | Varsayılan olarak **dahil**; `--exclude-team` ile çıkarılır (`--include-team` eski komutlar için duruyor, varsayılanla aynı) | 6 Aralık kararı: kullanıcı çalışmasında her ekip üyesi kendi hesabıyla katılımcıdır, persona hesabı ayrıdır (kişi başına iki hesap). 3. hafta planındaki "ekip ana analize girmez" kuralının yerini aldı; eski varsayılanla gerçek test zip'inde 0 karar çıkıyordu |
 | Persona hesapları | `is_persona` sütunuyla; varsayılan olarak çıkarılır, `--include-persona` ile dahil | Persona testi (E8) elle yapılan destekleyici kanıttır; gerçek kullanıcı tercihine karışmamalı. C# ayarlarında ekip ve persona e-posta listeleri ayrı (`Study.TeamEmails`, `Study.PersonaEmails`) |
+| `completed_at`, `selected_at` | Okunmaz; sıra `created_at`, "kaçıncı çift" `sequence_no` ile | TEPKISIZ kartta `completed_at` boş kalıyor (C# yalnız sonucu değiştiriyor); her kartta dolu olan sütunlar kullanılır. Süre ölçütü eklenirse bu ayrıca ele alınmalı |
 | Hesabını silen katılımcı | Kararları analize girer | C9 (api #16) karşılaştırma satırlarına dokunmuyor; uygulamadaki silme onayı (frontend #13) kararların "kimliksiz araştırma verisi" olarak saklandığını söylüyor. Silinen hesabın ekip/persona işareti C10'da korunmalı (e-posta silmede boşalıyor) |
 | Dizi sütunları | `{1,2}` ve `[1,2]` biçimleri okunur; yalnız `rule_outfit` ve `learned_outfit` tek kart için kullanılır | Beş ölçüt kombin içeriğine bakmıyor |
 | Tek kart nasıl belirlenir | Sonuç koduna değil iki kombine bakılır (küme eşitliği, sıra önemsiz) | C# `ComparisonRules.IsSingleCard` ile aynı tanım; AYNI_ yalnız son kararı verilmiş tek kartları gösterir, TEPKISIZ ya da BEKLIYOR kalan tek kartları kaçırır |
@@ -105,7 +107,7 @@ Sahte veride çıkan sayılar yalnız kodun çalıştığını gösterir; hiçbi
 
 ## Doğrulama
 
-Bütün paket: **340 test geçti, 1 atlandı.** Bunların **31'i E9** testidir; beklenen değerler
+Bütün paket: **341 test geçti, 1 atlandı.** Bunların **32'si E9** testidir; beklenen değerler
 elle hesaplanmış küçük dışa aktarmalardır.
 
 | Alan | Doğrulanan davranış |
@@ -122,7 +124,7 @@ elle hesaplanmış küçük dışa aktarmalardır.
 | Sahte veri ve rapor | Aynı tohum aynı dosyaları üretiyor; bütün sonuç kodları, ekip ve persona hesabı, tekrarlanan değiştirme var; rapor iki bölümde bütün ölçütleri içeriyor; komut grafik ve özet yazıyor |
 
 Testlerin davranışı yakaladığı, kod altı yerden bilerek bozularak denendi (aksesuarın değişiklik
-sayılması, ekip hesaplarının çıkarılmaması, persona hesaplarının çıkarılmaması, değiştirme
+sayılması, ekip hesabı seçeneğinin yok sayılması, persona hesaplarının çıkarılmaması, değiştirme
 satırlarının parça diye sayılması, tek kartın sonuç kodundan okunması, kombinlerin sıralı
 karşılaştırılması); altısı da testleri kırdı.
 
@@ -134,25 +136,23 @@ python -m unittest tests.test_analysis -v
 
 ## Sınırlılıklar
 
-- Biçim 4. hafta planındaki C10 sütun tablosuna göre; gerçek C10 zip'iyle henüz denenmedi. Liste
-  tablolarında `result_statuses`'ın `result_key`, `selected`, `acceptance`,
-  `in_preference_analysis`, `in_acceptance_analysis` ve `learned_pick_modes`'un `is_random`
-  sütunlarını da yazması gerekiyor (plan: "Ömer'in sütunlarıyla").
-- C7 denemesinde testc5 hesabına SQL'le eklenen `outfit_changes` satırları silinemiyor; bu hesap
-  dışa aktarmada ekip olarak işaretlenmezse analize girer.
+- Ekip ve persona ayrımı C#'taki e-posta listelerine dayanır. Silinen hesabın e-postası boşaldığı
+  için C10 onu `gercek` sayar: silinen ekip hesabı yine ana analize girer (sonuç değişmez), ama
+  silinen persona hesabı ana analize karışır. Persona hesapları çalışma bitene kadar silinmemeli.
+- Test verisi (testc5 vb.) çalışma başlamadan veritabanından silinecek; silinmezse ekip hesabı
+  sayıldığı için artık ana analize girer.
 - İstatistiksel anlamlılık testi (ör. tercih oranı için binom testi) iskelette yok; az veriyle
   (yaklaşık 245 karşılaştırma) sonuçlar betimsel raporlanacak, test eklenirse rapor notuna yazılır.
 - Öğrenme eğrisinin sağ ucunda daha az katılımcı bulunur; grafik bunu dipnotta söylüyor.
 
 ## Sonraki işler
 
-- C10 (Zehra, Z11) gelince: PR açıklamasındaki sütun listesini eşlemeyle karşılaştırmak, gerçek zip'i
-  okumak, `_note`'u "C10 ile doğrulandı" diye tarihle güncellemek; ekip/persona işaretinin hesap
-  silindikten sonra da korunduğunu teyit etmek. Pilot verisiyle ilk rapor (yalnız okuma ve biçim
-  denemesi; sayılar sonuç değildir, pilot ana analize girmez):
+- C10 doğrulandı (5 Aralık): dosya ve sütun adları eşlemeyle birebir; C#'ın CSV biçimi (tırnaklı
+  `{1,2,3}`, `…000000Z` zamanları, nokta ondalık) okunuyor; gerçek test zip'i hatasız okundu.
+  Çalışma verisiyle rapor:
 
   ```bash
   curl -H "X-Admin-Key: <anahtar>" http://<IP>:5076/api/admin/export -o data/analysis/export.zip
-  python -m analysis.report --input data/analysis/export.zip --include-team
+  python -m analysis.report --input data/analysis/export.zip            # ana analiz (persona hariç)
   ```
 - 7 Aralık: dondurma; çalışma bitince (14 Aralık) gerçek veriyle rapor ve tez grafikleri.

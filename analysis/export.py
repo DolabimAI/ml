@@ -118,8 +118,10 @@ def _rows(source: _Source, table: TableFormat) -> list[dict[str, str]]:
     return [{internal: row[column] for internal, column in table.columns.items()} for row in reader]
 
 
-def load_export(path: str | Path, *, include_team: bool = False, include_persona: bool = False,
+def load_export(path: str | Path, *, include_team: bool = True, include_persona: bool = False,
                 export_format: ExportFormat | None = None) -> Export:
+    """Dışa aktarmayı okur. Varsayılan ana analizdir: persona hesapları çıkarılır, ekip hesapları
+    dahildir (6 Aralık kararı: kullanıcı çalışmasının katılımcıları ekip üyeleri)."""
     fmt = export_format if export_format is not None else ExportFormat.load()
     source = _Source(Path(path))
     tables = {name: _rows(source, table) for name, table in fmt.files.items()}
