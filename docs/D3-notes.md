@@ -28,7 +28,7 @@ Not: depo `.python-version` dosyası 3.12 istiyor; bu kontrol 3.13 ile çalışt
 | Servis boşta bellek (MB) | 1340 (ön ölçüm, bkz. README tablosu) |
 | `/analyze` sonrası bellek (MB) | 1993 (ön ölçüm) |
 
-`vision.check` ortalaması 14,34 sn çıktı, ancak ilk fotoğraf 132 sn sürdü (modellerin ilk yüklenmesi ve indirilmesi). Süre değerlendirmesi için ilk fotoğraf hariç değer kullanılmalıdır. `/analyze` ucu için ayrıca ölçüldü: medyan 8,74 sn, en uzun 12,27 sn (README tablosu). Ölçüm sırasında işlemci kullanımı %100 görünüyordu; temiz ortamda tekrar ölçülmelidir.
+`vision.check` ortalaması 14,34 sn çıktı, ancak ilk fotoğraf 132 sn sürdü (modellerin ilk yüklenmesi ve indirilmesi). Süre değerlendirmesi için ilk fotoğraf hariç değer kullanılmalıdır. `/analyze` ucu için ayrıca ölçüldü: medyan 8,74 sn, en uzun 12,27 sn (README tablosu). Ölçüm sırasında işlemci kullanımı %100 görünüyordu. Aynı bilgisayarda 6 Aralık'ta tekrar ölçüldü: ilk istek 8,41 sn, medyan 7,30 sn, en uzun 8,41 sn; bellek 1342 → 2007 MB. İki ölçüm tutarlı (medyan 7,3–8,7 sn, bellek yaklaşık +650 MB). T-40 için başka bir bilgisayarda ölçüm hâlâ gerekiyor.
 
 Ton etiketi bu sette tutulmadı; 20 fotoğrafın 18'inde tahmin "koyu" çıktı (loş çekimler). Ton doğruluğu ölçülmedi.
 
