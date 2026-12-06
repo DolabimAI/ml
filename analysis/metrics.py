@@ -9,6 +9,7 @@ sonucun hangi orana girdiği kayıttaki bayraklardan gelir:
 Tek kart oranı bir ölçüt değil, izleme sayısıdır: kaç kartta iki yöntem aynı kombini seçti.
 """
 
+import re
 import statistics
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -83,6 +84,20 @@ class CurvePoint:
     learned_rate: float    # son `window` kararda öğrenen payı, katılımcılar ortalaması
     rule_rate: float
     neither_rate: float
+
+
+@dataclass(frozen=True)
+class ParticipantResult:
+    user_id: str                        # C10'da katılımcı kodu (K1, K2…)
+    decisions: int                      # tercih kararı sayısı (HICBIRI dahil)
+    preference: PreferenceResult
+    curve: tuple[CurvePoint, ...]       # yalnız bu katılımcının kayan pencere eğrisi
+    crossover: int | None               # kendi eğrisinde öğrenenin sonuna kadar önde kaldığı ilk karar
+
+    @property
+    def final_learned_rate(self) -> float | None:
+        """Son penceredeki öğrenen payı."""
+        return self.curve[-1].learned_rate if self.curve else None
 
 
 @dataclass(frozen=True)
@@ -196,6 +211,25 @@ def crossover_point(curve: Sequence[CurvePoint]) -> int | None:
         if all(p.learned_rate > p.rule_rate for p in curve[k:]):
             return point.decision
     return None
+
+
+def _participant_key(code: str) -> tuple:
+    """Katılımcı kodları (K1, K2, K10) sayıyla sıralanır; başka biçimdeki kimlikler metin olarak."""
+    match = re.fullmatch(r"([A-Za-z]*)(\d+)", code)
+    return (0, match[1], int(match[2])) if match else (1, code, 0)
+
+
+def participants(comparisons: Iterable[Comparison], window: int) -> tuple[ParticipantResult, ...]:
+    """Katılımcı başına tercih, kendi öğrenme eğrisi ve kesişme noktası (M8: persona başına).
+
+    Ortalama eğriyle aynı tanım: tercih kararları zaman sırasıyla, son `window` karar. Tercih
+    kararı olmayan katılımcı (yalnız AYNI_, TEPKISIZ, BEKLIYOR) listede yer almaz.
+    """
+    results = []
+    for user_id, seq in _preference_sequences(comparisons).items():
+        curve = learning_curve(seq, window)
+        results.append(ParticipantResult(user_id, len(seq), preference(seq), curve, crossover_point(curve)))
+    return tuple(sorted(results, key=lambda r: _participant_key(r.user_id)))
 
 
 def preference_by_bucket(comparisons: Iterable[Comparison], size: int) -> tuple[Bucket, ...]:

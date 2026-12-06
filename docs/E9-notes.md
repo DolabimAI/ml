@@ -29,7 +29,7 @@ flowchart LR
     C --> D["metrics.py"]
     D --> E["Tüm kartlar"]
     D --> F["Yalnızca model<br/>(pick_mode = model)"]
-    E --> G["report.py<br/>E9-ozet.csv + E9-ogrenme-egrisi.png"]
+    E --> G["report.py<br/>E9-ozet.csv + E9-ogrenme-egrisi.png<br/>+ E9-katilimci-egrileri.png"]
     F --> G
 ```
 
@@ -38,7 +38,7 @@ flowchart LR
 | [analysis/export_format.json](../analysis/export_format.json) | Dosya ve sütun adları (iç ad → CSV sütunu); biçim değişirse değişen tek dosya |
 | [analysis/export.py](../analysis/export.py) | Klasör/.zip okuma, liste tablolarının çevrimi, ekip ve persona hesaplarının çıkarılması, ana parça ve aksesuar değişikliklerinin sayımı |
 | [analysis/metrics.py](../analysis/metrics.py) | Beş ölçüt, dilimler (kaçıncı karar) ve haftalar |
-| [analysis/report.py](../analysis/report.py) | Rapor, özet CSV, grafik, komut satırı |
+| [analysis/report.py](../analysis/report.py) | Rapor, özet CSV, ortalama eğri ve katılımcı başına eğri grafikleri, komut satırı (`--only persona` dahil) |
 | [analysis/fake.py](../analysis/fake.py) | Sahte dışa aktarma üreteci (tohumlu) |
 | [analysis/analysis_settings.json](../analysis/analysis_settings.json) | Kayan pencere (10) ve dilim boyu (10) |
 | [tests/test_analysis.py](../tests/test_analysis.py) | Elle hesaplanmış küçük dışa aktarmalarla testler |
@@ -69,6 +69,7 @@ vakit, hava); okuyucu fazla sütunu yok sayar, eksik sütunda dosya ve sütun ad
 | Değişiklik sayısı | Kabul edilen (temiz ya da değişiklikle) karşılaştırmalarda değişen ana parça sayısı, yönteme göre ortalama ve dağılım. Aynı parçanın art arda değişmesi (26 → 27 → 28) bir parça sayılır; değiştirme sayısı (satır sayısı) ayrıca raporlanır. Aksesuar sayılmaz | Proje Planı |
 | Kaçıncı çiftte kabul | Oturumda ilk kabulün `sequence_no`'su; önceki çiftler İkisi de olmaz. Kabulsüz oturumlar ayrı sayılır | Proje Planı |
 | Öğrenme eğrisi | Her katılımcının kendi tercih sırasında son 10 karardaki öğrenen/kural/hiçbiri payı; sıra başına katılımcı ortalaması. Kesişme: öğrenenin sonuna kadar önde kaldığı ilk sıra | Proje Planı; E10 ile aynı tanım |
+| Katılımcı başına | Her katılımcının tercih kararı sayısı, öğrenen/kural payı, son 10 karardaki öğrenen payı ve **kendi eğrisinin kesişme noktası**; ayrıca katılımcı başına küçük panelli grafik | 4. hafta planı M8: "öğrenen yöntem tutarlı bir zevki kaç kararda yakalıyor?" persona başına cevaplanır; aynı tablo gerçek katılımcılar için de çıkar |
 | Dilimler, haftalar | Tercih oranı katılımcının 1–10, 11–20… kararına ve ISO haftasına göre | Proje Planı ("seçim sayısına ve haftaya göre") |
 | Tek kart oranı (izleme) | Bütün kartlarda iki kombinin ana parça kümesi aynı olanların payı; BEKLIYOR ve TEPKISIZ dahil | Geliştirme Planı riskler: "tek kart (AYNI) oranı yüksek çıkabilir" |
 
@@ -88,8 +89,9 @@ seçildiği karşılaştırmalardır (`learned_pick_mode = model`); keşif ve so
 | Aksesuar değişikliğinin ayırt edilmesi | Kategorisi `aksesuar` olan satırlar | C7 aynı ayrımı yöntem (`ortak_kural`) üzerinden yapıyor; E5'te aksesuar değiştirme yalnız `ortak_kural` ile olduğundan ikisi aynı sonucu verir |
 | Kaçıncı çift, tek kart | Tek kartla (AYNI_) biten oturumda kabul sayılmaz | AYNI_ analize girmez; o oturumda tercih kararı varsa "kabulsüz" sayılır |
 | Öğrenme eğrisinin x ekseni | Katılımcının kaçıncı tercih kararı (zaman sırası) | E10'un sentetik grafiğiyle karşılaştırılabilsin |
+| Kişi başına kesişme | Ortalama eğriyle aynı tanım, katılımcının kendi eğrisinde. Karar sayısı her satırda yanında yazılır | Tanımlar arasında fark olmasın; kesişmenin kaç karar önce geldiği okunabilsin |
 | Ekip hesapları | Varsayılan olarak **dahil**; `--exclude-team` ile çıkarılır (`--include-team` eski komutlar için duruyor, varsayılanla aynı) | 6 Aralık kararı: kullanıcı çalışmasında her ekip üyesi kendi hesabıyla katılımcıdır, persona hesabı ayrıdır (kişi başına iki hesap). 3. hafta planındaki "ekip ana analize girmez" kuralının yerini aldı; eski varsayılanla gerçek test zip'inde 0 karar çıkıyordu |
-| Persona hesapları | `is_persona` sütunuyla; varsayılan olarak çıkarılır, `--include-persona` ile dahil | Persona testi (E8) elle yapılan destekleyici kanıttır; gerçek kullanıcı tercihine karışmamalı. C# ayarlarında ekip ve persona e-posta listeleri ayrı (`Study.TeamEmails`, `Study.PersonaEmails`) |
+| Persona hesapları | `is_persona` sütunuyla; varsayılan olarak çıkarılır, `--include-persona` ile dahil, `--only persona` ile yalnız onlar (M8'in ayrı persona raporu; ekip ve persona seçenekleriyle birlikte verilemez) | Persona testi (E8) elle yapılan destekleyici kanıttır; gerçek kullanıcı tercihine karışmamalı. C# ayarlarında ekip ve persona e-posta listeleri ayrı (`Study.TeamEmails`, `Study.PersonaEmails`) |
 | `completed_at`, `selected_at` | Okunmaz; sıra `created_at`, "kaçıncı çift" `sequence_no` ile | TEPKISIZ kartta `completed_at` boş kalıyor (C# yalnız sonucu değiştiriyor); her kartta dolu olan sütunlar kullanılır. Süre ölçütü eklenirse bu ayrıca ele alınmalı |
 | Hesabını silen katılımcı | Kararları analize girer | C9 (api #16) karşılaştırma satırlarına dokunmuyor; uygulamadaki silme onayı (frontend #13) kararların "kimliksiz araştırma verisi" olarak saklandığını söylüyor. Silinen hesabın ekip/persona işareti C10'da korunmalı (e-posta silmede boşalıyor) |
 | Dizi sütunları | `{1,2}` ve `[1,2]` biçimleri okunur; yalnız `rule_outfit` ve `learned_outfit` tek kart için kullanılır | Beş ölçüt kombin içeriğine bakmıyor |
@@ -107,7 +109,7 @@ Sahte veride çıkan sayılar yalnız kodun çalıştığını gösterir; hiçbi
 
 ## Doğrulama
 
-Bütün paket: **341 test geçti, 1 atlandı.** Bunların **32'si E9** testidir; beklenen değerler
+Bütün paket: **371 test geçti, 1 atlandı.** Bunların **38'i E9** testidir; beklenen değerler
 elle hesaplanmış küçük dışa aktarmalardır.
 
 | Alan | Doğrulanan davranış |
@@ -120,6 +122,7 @@ elle hesaplanmış küçük dışa aktarmalardır.
 | Değişiklik | Aksesuar ve red sayılmıyor; aynı parçanın iki kez değişmesi bir parça, iki değiştirme |
 | Kaçıncı çift | HB, HB, OT → 3; kabulsüz oturumlar ayrı |
 | Öğrenme eğrisi | Kayan pencere katılımcı başına, sonra ortalama; kesişme noktası |
+| Katılımcı başına (M8) | Elle hesaplanmış iki katılımcı (K K O O O → kesişme 4; O K O K → kesişme yok); TEPKISIZ ve AYNI_ karar sayılmıyor; K2 < K10 sıralaması; `--only persona` ve `--only team` yalnız o hesapları tutuyor, `--include-*` ile birlikte hata; komut yalnız persona raporu ve katılımcı grafiği yazıyor |
 | Tek kart | İki kombinden belirleniyor (TEPKISIZ tek kart sayılıyor, sıra önemsiz); JSON dizileri; boş girdide oran yok |
 | Sahte veri ve rapor | Aynı tohum aynı dosyaları üretiyor; bütün sonuç kodları, ekip ve persona hesabı, tekrarlanan değiştirme var; rapor iki bölümde bütün ölçütleri içeriyor; komut grafik ve özet yazıyor |
 
@@ -131,6 +134,7 @@ karşılaştırılması); altısı da testleri kırdı.
 ```bash
 python -m analysis.fake
 python -m analysis.report --input data/analysis/sahte_export
+python -m analysis.report --input data/analysis/sahte_export --only persona   # M8: yalnız persona
 python -m unittest tests.test_analysis -v
 ```
 
@@ -144,6 +148,9 @@ python -m unittest tests.test_analysis -v
 - İstatistiksel anlamlılık testi (ör. tercih oranı için binom testi) iskelette yok; az veriyle
   (yaklaşık 245 karşılaştırma) sonuçlar betimsel raporlanacak, test eklenirse rapor notuna yazılır.
 - Öğrenme eğrisinin sağ ucunda daha az katılımcı bulunur; grafik bunu dipnotta söylüyor.
+- Kişi başına kesişme son bir iki kararda çıkarsa zayıf kanıttır (öğrenen yalnız en sonda önde);
+  bu yüzden karar sayısıyla birlikte okunur. Katılımcı başına 10'dan az tercih kararı varsa eğri
+  soğuk başlangıcı geçmez; çalışmada katılımcı başına 25–30 tamamlanmış karar hedeflenmeli.
 
 ## Sonraki işler
 
