@@ -11,7 +11,7 @@ Fotoğraflar ve `labels.csv` (`dosya,alt_tur,renk`) depoya yüklenmez (`data/` `
 |---|---|
 | Bilgisayar / işletim sistemi | AMD Ryzen 5 5600 (6 çekirdek), Windows 11 |
 | Python sürümü | 3.13 |
-| `transformers` / `torch` sürümleri | `requirements-fashionclip.txt` ile kuruldu (5.23.0 / 2.15.0); `pip show` ile ayrıca teyit edilecek |
+| `transformers` / `torch` sürümleri | 5.23.0 / 2.15.0 (`pip show` ile teyit edildi, 6 Aralık) |
 | Tarih | 29 Kasım 2026 |
 
 Not: depo `.python-version` dosyası 3.12 istiyor; bu kontrol 3.13 ile çalıştı.
