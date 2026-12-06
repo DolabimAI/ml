@@ -1,5 +1,6 @@
 # D4: gerçek FashionCLIP modeli için ek bağımlılıklar (servisi model olmadan da çalıştırmak mümkündür).
-# UYARI: bu sürümlerin birlikte kurulumu ve `from transformers import CLIPModel` içe aktarması geliştirme
-# ortamında denenemedi (Hugging Face erişimi yoktu). İlk kurulumda hata çıkarsa D3'te düzeltilecek.
+# 29 Kasım 2026: bu sürümlerle (transformers 5.23.0, torch 2.15.0) Windows 11 ve Python 3.13 üzerinde gerçek
+# model çalıştı (docs/D3-notes.md). transformers 5.x get_*_features için tensör yerine BaseModelOutputWithPooling
+# döndürür; vision/subtype.py bunu destekler. Başka işletim sisteminde denenmedi.
 transformers==5.23.0
 torch==2.15.0
