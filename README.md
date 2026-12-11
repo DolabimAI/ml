@@ -138,6 +138,12 @@ Bu bölüm yeni bir bilgisayarda (Mac veya Windows) `/analyze` ucunu çalıştı
    `/recommend` (iki kart, aday yok, hatalı gövde) ve `/swap` istekleri atılır; her biri için HTTP kodu,
    kısa cevap ve süre yazılır. Veritabanına ve görsel deposuna bir şey yazılmaz. Çıkış kodu 0 hepsi geçti,
    1 en az biri geçmedi, 2 servise bağlanılamadı.
+7. C# API üzerinden gerçek Python denemesi (Z-D36, T-24, T-32/T-33): yerel C# API
+   (`appsettings.Development.json`'da `Python:UseFakeRecommender = false`) ve ml servisi açıkken
+   `python -m recommendation.api_check`. Betik bir test hesabı açar, 18 parçalık dolap kurar, kararları verir,
+   C10 dışa aktarmasını (`Admin:Key` aynı ayar dosyasından okunur, ekrana yazılmaz) indirip sonuçları kontrol eder
+   ve hesabı siler. Zip, kart kaydı ve özet `data/api_check/` altına yazılır. **Veritabanına yazar**; yalnız test
+   ortamında çalıştırın. Çıkış kodu 0 hepsi geçti, 1 en az biri geçmedi, 2 hata.
 
 **Bellek ölçümü.** Servis açık ve boştayken ve bir `/analyze` isteğinden sonra süreç belleğine bakın.
 Mac/Linux: `ps -o rss= -p <PID>` (KB cinsinden). Windows: Görev Yöneticisi'nde `python.exe` satırının "Bellek" değeri.
