@@ -1,1 +1,1 @@
-{"window": 10, "bucket_size": 10}
+{"window": 10, "bucket_size": 10, "confidence_level": 0.95, "null_share": 0.5}

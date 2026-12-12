@@ -53,6 +53,7 @@ class Comparison:
     main_swaps: int             # aksesuar dışındaki outfit_changes satırları (değiştirme sayısı)
     accessory_changes: int
     is_single_card: bool        # iki kombinin ana parça kümesi aynı (C# ComparisonRules.IsSingleCard)
+    left_method: str | None     # soldaki kartın yöntemi (kural, ogrenen); sol/sağ kontrolü için
 
 
 @dataclass(frozen=True)
@@ -179,6 +180,7 @@ def load_export(path: str | Path, *, include_team: bool = True, include_persona:
         status = lookup["result_statuses"][int(row["result_id"])]
         selected = _optional(status["selected"])
         comparison_id = int(row["id"])
+        left = _optional(row["left_method_id"])
         comparisons.append(Comparison(
             id=comparison_id, user_id=user_id, session_id=session_id, sequence_no=int(row["sequence_no"]),
             result_key=status["result_key"], selected=selected, acceptance=_optional(status["acceptance"]),
@@ -193,6 +195,7 @@ def load_export(path: str | Path, *, include_team: bool = True, include_persona:
             accessory_changes=accessory_changes.get(comparison_id, 0),
             is_single_card=(_ids(row["rule_outfit"], "comparisons.rule_outfit")
                             == _ids(row["learned_outfit"], "comparisons.learned_outfit")),
+            left_method=lookup["methods"][int(left)]["value"] if left is not None else None,
         ))
     comparisons.sort(key=lambda c: (c.user_id, c.created_at, c.id))
     return Export(tuple(comparisons), team, persona, source.exists(FAKE_MARKER))
