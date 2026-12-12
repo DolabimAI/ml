@@ -375,6 +375,9 @@ değişiklik sayısı, kaçıncı çiftte kabul ve öğrenme eğrisini hesaplar.
 varsayılan olarak çıkarılır, ekip hesapları dahildir (katılımcılar ekip üyeleri; `--exclude-team` ile çıkarılır,
 `--only persona` yalnız persona hesaplarını raporlar). Her katılımcı için tercih, kendi öğrenme eğrisi ve
 kesişme noktası da çıkar. Pilot izlemesi için tek kart oranı da raporlanır.
+Pilot protokolüne göre öğrenenin seçilenler içindeki payı için %95 güven aralığı (Clopper–Pearson) ve
+%50'ye karşı binom testi (toplu ve kişi kişi), kişi düzeyinde işaret testi ve sol/sağ kontrolü
+(soldaki kartın seçilme payı) da hesaplanır; birincil ölçüt "yalnızca model" bölümündedir.
 Şu an iskelettir ve **yalnız sahte veriyle** denenmiştir.
 
 ```bash

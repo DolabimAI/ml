@@ -12,6 +12,13 @@ sayıları tezde sonuç olarak kullanılmaz.** C10 (api #19, 5 Aralık) birleşt
 alınan zip bu kodla hatasız okundu (biçim denemesi, sayılar sonuç değildir). Kod çalışma verisiyle
 (7–14 Aralık) koşulacak.
 
+**Pilot protokolüne göre istatistik (12 Aralık).** Pilot çalışma protokolü ve katılımcı rehberi
+5 ekip üyesiyle 13–16 Aralık pilotunu tanımlıyor ve analiz planını çalışmadan önce sabitliyor.
+Protokolün istediği ama iskelette olmayan ölçütler eklendi: öğrenenin seçilenler içindeki payı için
+%95 güven aralığı ve %50'ye karşı binom testi (toplu ve kişi kişi), kişi düzeyinde işaret testi ve
+sol/sağ kontrolü (yöntemden bağımsız soldaki kartın seçilme payı). Birincil ölçüt "yalnızca model"
+bölümündeki paydır. Hepsi standart kütüphaneyle hesaplanıyor; yeni bağımlılık yok.
+
 **Biçim C10'un planlanan sütunlarına göre (2 Aralık, M9).** İskelet ilk yazıldığında dosya ve
 sütun adları `api/db/001_schema.sql` tablolarından seçilmişti. 1 Aralık kararıyla C10, "DolabımAI
 C# API Uçları" belgesinin 5. bölümüne uyuyor. Kimlik sütunu `user_id` yerine katılımcı kodu
@@ -37,10 +44,10 @@ flowchart LR
 | --- | --- |
 | [analysis/export_format.json](../analysis/export_format.json) | Dosya ve sütun adları (iç ad → CSV sütunu); biçim değişirse değişen tek dosya |
 | [analysis/export.py](../analysis/export.py) | Klasör/.zip okuma, liste tablolarının çevrimi, ekip ve persona hesaplarının çıkarılması, ana parça ve aksesuar değişikliklerinin sayımı |
-| [analysis/metrics.py](../analysis/metrics.py) | Beş ölçüt, dilimler (kaçıncı karar) ve haftalar |
+| [analysis/metrics.py](../analysis/metrics.py) | Beş ölçüt, dilimler (kaçıncı karar) ve haftalar; binom testi, güven aralığı, işaret testi, sol kart payı |
 | [analysis/report.py](../analysis/report.py) | Rapor, özet CSV, ortalama eğri ve katılımcı başına eğri grafikleri, komut satırı (`--only persona` dahil) |
 | [analysis/fake.py](../analysis/fake.py) | Sahte dışa aktarma üreteci (tohumlu) |
-| [analysis/analysis_settings.json](../analysis/analysis_settings.json) | Kayan pencere (10) ve dilim boyu (10) |
+| [analysis/analysis_settings.json](../analysis/analysis_settings.json) | Kayan pencere (10), dilim boyu (10), güven düzeyi (0,95) ve binom testinin karşılaştırma payı (0,5) |
 | [tests/test_analysis.py](../tests/test_analysis.py) | Elle hesaplanmış küçük dışa aktarmalarla testler |
 
 ## Okunan tablolar
@@ -49,7 +56,7 @@ flowchart LR
 | --- | --- | --- |
 | `participants.csv` | `participant_code`, `is_team`, `is_persona` | Persona hesapları (E8 elle testi) ana analize girmez; ekip hesapları girer (katılımcılar ekip üyeleri), `--exclude-team` ile ayrılabilir |
 | `comparison_sessions.csv` | `id`, `participant_code`, `created_at` | Karşılaştırmayı katılımcıya bağlar |
-| `comparisons.csv` | `id`, `session_id`, `sequence_no`, `result_id`, `learned_pick_mode_id`, `created_at`, `rule_outfit`, `learned_outfit` (+ diğer sütunlar okunur, kullanılmaz) | Sonuç, çift sırası, seçilme biçimi, zaman; iki kombin tek kart için |
+| `comparisons.csv` | `id`, `session_id`, `sequence_no`, `result_id`, `learned_pick_mode_id`, `created_at`, `rule_outfit`, `learned_outfit`, `left_method_id` (+ diğer sütunlar okunur, kullanılmaz) | Sonuç, çift sırası, seçilme biçimi, zaman; iki kombin tek kart için; soldaki yöntem sol/sağ kontrolü için |
 | `outfit_changes.csv` | `comparison_id`, `category_id` (+ diğerleri) | Değişiklik sayısı; aksesuar ayrı sayılır |
 | `result_statuses.csv` | `result_key`, `selected`, `acceptance`, `in_preference_analysis`, `in_acceptance_analysis` | Hangi sonucun hangi orana girdiği veriden okunur |
 | `learned_pick_modes.csv`, `methods.csv`, `categories.csv` | `id`, `value` | Liste id'lerinin koda çevrilmesi |
@@ -72,6 +79,9 @@ vakit, hava); okuyucu fazla sütunu yok sayar, eksik sütunda dosya ve sütun ad
 | Katılımcı başına | Her katılımcının tercih kararı sayısı, öğrenen/kural payı, son 10 karardaki öğrenen payı ve **kendi eğrisinin kesişme noktası**; ayrıca katılımcı başına küçük panelli grafik | 4. hafta planı M8: "öğrenen yöntem tutarlı bir zevki kaç kararda yakalıyor?" persona başına cevaplanır; aynı tablo gerçek katılımcılar için de çıkar |
 | Dilimler, haftalar | Tercih oranı katılımcının 1–10, 11–20… kararına ve ISO haftasına göre | Proje Planı ("seçim sayısına ve haftaya göre") |
 | Tek kart oranı (izleme) | Bütün kartlarda iki kombinin ana parça kümesi aynı olanların payı; BEKLIYOR ve TEPKISIZ dahil | Geliştirme Planı riskler: "tek kart (AYNI) oranı yüksek çıkabilir" |
+| Öğrenen payı testi (birincil) | Kart seçilen kararlarda öğrenenin payı (HICBIRI paydada yok); %95 Clopper–Pearson güven aralığı ve %50'ye karşı iki yönlü kesin binom testi. Toplu ve katılımcı başına; birincil olan "yalnızca model" bölümü. Toplu test aynı kişinin kararlarının birbirine benzediğini hesaba katmaz, tanımlayıcı sunulur | Pilot protokolü (12 Ara), araştırma sorusu ve analiz planı |
+| Kişi düzeyi işaret testi | Öğrenen payı eşiğin (%50) üstünde olan katılımcı sayısı / payı eşikten farklı katılımcı sayısı; binom testi, "üstte" olasılığı eşik ne olursa olsun 0,5. 5 kişinin 5'i aynı yönde: p = 0,0625 | Pilot protokolü, sınırlılıklar |
+| Sol/sağ kontrolü | Yöntemden bağımsız soldaki kartın seçilme payı; aynı güven aralığı ve binom testi, karşılaştırma payı ayardan bağımsız %50. %50'den belirgin sapma sınırlılık olarak yazılır | Pilot protokolü, ölçüt tablosu ("kontrol") |
 
 AYNI_, TEPKISIZ ve BEKLIYOR hiçbir ölçüte girmez. "Yalnızca model", öğrenen kartın modelle
 seçildiği karşılaştırmalardır (`learned_pick_mode = model`); keşif ve soğuk başlangıç dışarıda.
@@ -95,6 +105,11 @@ seçildiği karşılaştırmalardır (`learned_pick_mode = model`); keşif ve so
 | `completed_at`, `selected_at` | Okunmaz; sıra `created_at`, "kaçıncı çift" `sequence_no` ile | TEPKISIZ kartta `completed_at` boş kalıyor (C# yalnız sonucu değiştiriyor); her kartta dolu olan sütunlar kullanılır. Süre ölçütü eklenirse bu ayrıca ele alınmalı |
 | Hesabını silen katılımcı | Kararları analize girer | C9 (api #16) karşılaştırma satırlarına dokunmuyor; uygulamadaki silme onayı (frontend #13) kararların "kimliksiz araştırma verisi" olarak saklandığını söylüyor. Silinen hesabın ekip/persona işareti C10'da korunmalı (e-posta silmede boşalıyor) |
 | Dizi sütunları | `{1,2}` ve `[1,2]` biçimleri okunur; yalnız `rule_outfit` ve `learned_outfit` tek kart için kullanılır | Beş ölçüt kombin içeriğine bakmıyor |
+| Güven aralığı yöntemi | Clopper–Pearson (kesin) | Az veride (kişi başına ~63 model kartı) normal yaklaşıma dayanan aralık güvenilmez; binom testiyle aynı dağılıma dayanır. Protokol yöntemi belirtmiyor (seçilen yorum) |
+| İki yönlü p değeri | Olasılığı gözlenenden büyük olmayan bütün sonuçların toplamı (scipy `binomtest` ile aynı); %50'de iki kuyruğun toplamı | Protokol "%50'ye karşı binom testi" diyor, yönü belirtmiyor; öğrenen daha az da seçilebileceği için iki yönlü (seçilen yorum). Değerler scipy 1.18.1 ile bir kez karşılaştırıldı, scipy bağımlılık değil |
+| Binom testinin paydası | Yalnız kural ya da öğrenen kartının seçildiği kararlar; HICBIRI girmez | Protokol "öğrenen kartın seçilenler içindeki payı" diyor |
+| İşaret testinde eşitlik | Payı tam %50 olan ya da hiç kart seçmemiş katılımcı sayılmaz | İşaret testinin olağan kuralı; eşitlik yön bilgisi taşımaz |
+| Sol/sağ kontrolünün kapsamı | Kart seçilen, iki kartın göründüğü kararlar: HICBIRI, tek kart ve `left_method_id` boş kayıt girmez | Tek kartta sol/sağ yok; HICBIRI'de seçilen taraf yok. Protokol "toplu" diyor; kişi başına sol/sağ çıkmıyor |
 | Tek kart nasıl belirlenir | Sonuç koduna değil iki kombine bakılır (küme eşitliği, sıra önemsiz) | C# `ComparisonRules.IsSingleCard` ile aynı tanım; AYNI_ yalnız son kararı verilmiş tek kartları gösterir, TEPKISIZ ya da BEKLIYOR kalan tek kartları kaçırır |
 
 ## Sahte dışa aktarma
@@ -109,7 +124,7 @@ Sahte veride çıkan sayılar yalnız kodun çalıştığını gösterir; hiçbi
 
 ## Doğrulama
 
-Bütün paket: **371 test geçti, 1 atlandı.** Bunların **38'i E9** testidir; beklenen değerler
+Bütün paket: **396 test geçti, 1 atlandı.** Bunların **50'si E9** testidir; beklenen değerler
 elle hesaplanmış küçük dışa aktarmalardır.
 
 | Alan | Doğrulanan davranış |
@@ -124,12 +139,16 @@ elle hesaplanmış küçük dışa aktarmalardır.
 | Öğrenme eğrisi | Kayan pencere katılımcı başına, sonra ortalama; kesişme noktası |
 | Katılımcı başına (M8) | Elle hesaplanmış iki katılımcı (K K O O O → kesişme 4; O K O K → kesişme yok); TEPKISIZ ve AYNI_ karar sayılmıyor; K2 < K10 sıralaması; `--only persona` ve `--only team` yalnız o hesapları tutuyor, `--include-*` ile birlikte hata; komut yalnız persona raporu ve katılımcı grafiği yazıyor |
 | Tek kart | İki kombinden belirleniyor (TEPKISIZ tek kart sayılıyor, sıra önemsiz); JSON dizileri; boş girdide oran yok |
+| Binom testi ve güven aralığı | 7/10 → p = 352/1024, GA %34,75–%93,33; 0/10 ve 10/10 sınırları (1 − 0,025^(1/10)); 200/400 → p = 1; %25'e karşı asimetrik p (Binom(2; 0,25)); güven düzeyi değişince aralık genişliyor/daralıyor; deneme yoksa boş; hatalı girdi hata veriyor |
+| Öğrenen payı, işaret testi, sol/sağ | Paydada HICBIRI, AYNI_, TEPKISIZ yok; kişi başına test; işaret testinde eşit pay ve kart seçmeyen katılımcı atılıyor; 5/5 → p = 0,0625; sol kart payı yöntemden bağımsız, HICBIRI ve tek kart dışarıda; boş `left_method_id` okunuyor; "yalnızca model" bölümünde birincil test; eşik değişse de işaret testi ve sol/sağ kontrolü 0,5'e karşı; tercih kararı yoksa komut "veri yok" yazıyor; ayarlar doğrulanıyor (bool, NaN dahil) |
 | Sahte veri ve rapor | Aynı tohum aynı dosyaları üretiyor; bütün sonuç kodları, ekip ve persona hesabı, tekrarlanan değiştirme var; rapor iki bölümde bütün ölçütleri içeriyor; komut grafik ve özet yazıyor |
 
 Testlerin davranışı yakaladığı, kod altı yerden bilerek bozularak denendi (aksesuarın değişiklik
 sayılması, ekip hesabı seçeneğinin yok sayılması, persona hesaplarının çıkarılmaması, değiştirme
 satırlarının parça diye sayılması, tek kartın sonuç kodundan okunması, kombinlerin sıralı
 karşılaştırılması); altısı da testleri kırdı.
+12 Aralık eklemeleri de aynı yolla denendi (sol/sağ kontrolüne tek kartın girmesi, işaret testinde
+eşitliğin atılmaması, HICBIRI'nin binom paydasına girmesi, tek yönlü p değeri); dördü de testleri kırdı.
 
 ```bash
 python -m analysis.fake
@@ -145,8 +164,12 @@ python -m unittest tests.test_analysis -v
   silinen persona hesabı ana analize karışır. Persona hesapları çalışma bitene kadar silinmemeli.
 - Test verisi (testc5 vb.) çalışma başlamadan veritabanından silinecek; silinmezse ekip hesabı
   sayıldığı için artık ana analize girer.
-- İstatistiksel anlamlılık testi (ör. tercih oranı için binom testi) iskelette yok; az veriyle
-  (yaklaşık 245 karşılaştırma) sonuçlar betimsel raporlanacak, test eklenirse rapor notuna yazılır.
+- Binom testi kararları birbirinden bağımsız sayar; aynı kişinin kararları birbirine benzediği için
+  toplu p değeri olduğundan küçük çıkabilir. Bu yüzden toplu test tanımlayıcı sunulur; kişiler arası
+  genelleme için kişi düzeyi işaret testi kullanılır. 5 katılımcıyla işaret testinin en küçük p değeri
+  0,0625'tir: beşi de aynı yönde olsa %5 düzeyinde anlamlı çıkamaz.
+- Sonuçlar "5 kişinin X'inde öğrenen %50'nin üstüne çıktı" biçiminde yazılır; genellenmiş bir
+  cümle kurulmaz (pilot protokolü, yorum kuralı).
 - Öğrenme eğrisinin sağ ucunda daha az katılımcı bulunur; grafik bunu dipnotta söylüyor.
 - Kişi başına kesişme son bir iki kararda çıkarsa zayıf kanıttır (öğrenen yalnız en sonda önde);
   bu yüzden karar sayısıyla birlikte okunur. Katılımcı başına 10'dan az tercih kararı varsa eğri

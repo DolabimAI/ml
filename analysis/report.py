@@ -5,6 +5,11 @@ raporlanır. Varsayılan ana analizdir: persona hesapları çıkarılır, ekip h
 (katılımcılar ekip üyeleri). `--exclude-team` yalnız gerçek hesapları bırakır; `--only persona`
 yalnız persona hesaplarını raporlar (M8). Her bölümde katılımcı başına tercih ve kesişme de vardır.
 
+Pilot protokolünün birincil ölçütü "yalnızca model" bölümünde öğrenenin seçilenler içindeki payıdır:
+güven aralığı ve %50'ye karşı binom testi toplu ve kişi kişi, ayrıca kişi düzeyinde işaret testi.
+Toplu test aynı kişinin kararlarının birbirine benzediğini hesaba katmaz; tanımlayıcı sunulur.
+Sol/sağ kontrolü: yöntemden bağımsız soldaki kartın seçilme payı.
+
     python -m analysis.report --input <klasör ya da .zip> --output-dir data/analysis
     python -m analysis.report --input <...> --only persona
 """
@@ -25,12 +30,22 @@ SECTIONS = {"tum_kartlar": "Tüm kartlar", "yalnizca_model": "Yalnızca model"}
 class AnalysisSettings:
     window: int
     bucket_size: int
+    confidence_level: float  # güven aralığı düzeyi (pilot protokolü: %95)
+    null_share: float        # binom testinin karşılaştırdığı pay (pilot protokolü: %50)
 
     def __post_init__(self) -> None:
         for name in ("window", "bucket_size"):
             value = getattr(self, name)
             if type(value) is not int or value < 1:
                 raise ValueError(f"{name} pozitif tam sayı olmalı")
+        for name in ("confidence_level", "null_share"):
+            value = getattr(self, name)
+            if type(value) not in (int, float) or not 0 < value < 1:
+                raise ValueError(f"{name} 0 ile 1 arasında olmalı")
+
+    @property
+    def test_kwargs(self) -> dict[str, float]:
+        return {"null_share": float(self.null_share), "confidence": float(self.confidence_level)}
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> "AnalysisSettings":
@@ -43,6 +58,7 @@ class AnalysisSettings:
 
 def _section(comparisons, settings: AnalysisSettings) -> dict:
     curve = metrics.learning_curve(comparisons, settings.window)
+    people = metrics.participants(comparisons, settings.window, **settings.test_kwargs)
     return {
         "tercih": metrics.preference(comparisons),
         "kabul": metrics.acceptance(comparisons),
@@ -53,7 +69,10 @@ def _section(comparisons, settings: AnalysisSettings) -> dict:
         "dilimler": metrics.preference_by_bucket(comparisons, settings.bucket_size),
         "haftalar": metrics.preference_by_week(comparisons),
         "tek_kart": metrics.single_card_rate(comparisons),
-        "katilimcilar": metrics.participants(comparisons, settings.window),
+        "katilimcilar": people,
+        "ogrenen_testi": metrics.learned_share_test(comparisons, **settings.test_kwargs),
+        "isaret_testi": metrics.participant_sign_test(people, **settings.test_kwargs),
+        "sol_kart": metrics.left_card_share(comparisons, confidence=settings.confidence_level),
     }
 
 
@@ -68,6 +87,18 @@ def _fmt(value) -> str:
     return f"{value:.4f}" if isinstance(value, float) else str(value)
 
 
+def _fmt_p(value) -> str:
+    """p değeri: küçük değerler 0.0000'a yuvarlanmasın diye 4 anlamlı basamak."""
+    return "" if value is None else f"{value:.4g}"
+
+
+def _test_rows(key: str, prefix: str, test: metrics.BinomialResult, success: str) -> list[tuple[str, str, str]]:
+    return [(key, f"{prefix}_n", _fmt(test.trials)), (key, f"{prefix}_{success}", _fmt(test.successes)),
+            (key, f"{prefix}_pay", _fmt(test.share)), (key, f"{prefix}_ga_alt", _fmt(test.ci_low)),
+            (key, f"{prefix}_ga_ust", _fmt(test.ci_high)), (key, f"{prefix}_p", _fmt_p(test.p_value)),
+            (key, f"{prefix}_h0_pay", _fmt(test.null_share)), (key, f"{prefix}_guven", _fmt(test.confidence))]
+
+
 def summary_rows(report: dict[str, dict]) -> list[tuple[str, str, str]]:
     rows = []
     for key, section in report.items():
@@ -75,6 +106,9 @@ def summary_rows(report: dict[str, dict]) -> list[tuple[str, str, str]]:
         rows += [(key, "tercih_toplam", _fmt(p.total))]
         rows += [(key, f"tercih_{k}", _fmt(v)) for k, v in p.rates.items()]
         rows += [(key, "tercih_ogrenen_secilenler_icinde", _fmt(p.learned_share_of_chosen))]
+        rows += _test_rows(key, "ogrenen_testi", section["ogrenen_testi"], "ogrenen")
+        rows += _test_rows(key, "isaret_testi", section["isaret_testi"], "ustte")
+        rows += _test_rows(key, "sol_kart", section["sol_kart"], "sol")
         for method, a in section["kabul"].items():
             rows += [(key, f"kabul_{method}_toplam", _fmt(a.total)),
                      (key, f"kabul_{method}_kabul_orani", _fmt(a.accepted_rate))]
@@ -99,6 +133,7 @@ def summary_rows(report: dict[str, dict]) -> list[tuple[str, str, str]]:
                      (key, f"{prefix}_kural", _fmt(person.preference.rates["kural"])),
                      (key, f"{prefix}_son_pencere_ogrenen", _fmt(person.final_learned_rate)),
                      (key, f"{prefix}_kesisme", _fmt(person.crossover))]
+            rows += _test_rows(key, f"{prefix}_ogrenen_testi", person.learned_test, "ogrenen")
     return rows
 
 
@@ -274,6 +309,14 @@ def main(argv: list[str] | None = None) -> None:
     if export.is_fake:
         print("UYARI: SAHTE VERİ. Gerçek kullanıcı verisi değildir.")
     print(f"Kapsam: {population}")
+    threshold = f"%{100 * settings.null_share:g}"
+
+    def interval(test: metrics.BinomialResult) -> str:
+        if not test.trials:
+            return "veri yok"
+        return (f"%{100 * test.share:.1f} ({test.successes}/{test.trials}), %{100 * test.confidence:g} GA "
+                f"%{100 * test.ci_low:.1f}–%{100 * test.ci_high:.1f}, %{100 * test.null_share:g}'ye karşı binom "
+                f"p={test.p_value:.4g}")
     for key, label in SECTIONS.items():
         s = report[key]
         p = s["tercih"]
@@ -293,6 +336,13 @@ def main(argv: list[str] | None = None) -> None:
         single = s["tek_kart"]
         rate = "" if single.rate is None else f"%{100 * single.rate:.1f}"
         print(f"  Tek kart: {rate} ({single.count}/{single.total} kart)")
+        print(f"  Öğrenen, seçilenler içinde: {interval(s['ogrenen_testi'])}"
+              " (toplu; kişi içi bağımlılık hesaba katılmaz, tanımlayıcı)")
+        sign = s["isaret_testi"]
+        sign_text = (f"{sign.successes}/{sign.trials} katılımcıda öğrenen {threshold} üstünde, p={sign.p_value:.4g}"
+                     if sign.trials else "veri yok")
+        print(f"  Kişi düzeyi işaret testi: {sign_text}")
+        print(f"  Sol kart seçilme payı (kontrol): {interval(s['sol_kart'])}")
         print("  Katılımcılar:")
         for person in s["katilimcilar"]:
             last = "" if person.final_learned_rate is None else f"%{100 * person.final_learned_rate:.0f}"
@@ -300,6 +350,7 @@ def main(argv: list[str] | None = None) -> None:
             print(f"    {person.user_id}: {person.decisions} karar, öğrenen %{100 * person.preference.rates['ogrenen']:.1f},"
                   f" kural %{100 * person.preference.rates['kural']:.1f}, son {settings.window} kararda öğrenen {last},"
                   f" kesişme {crossing}")
+            print(f"      öğrenen, seçilenler içinde: {interval(person.learned_test)}")
     print(f"\nYazıldı: {output / 'E9-ozet.csv'}, {output / 'E9-ogrenme-egrisi.png'}, "
           f"{output / 'E9-katilimci-egrileri.png'}")
 
