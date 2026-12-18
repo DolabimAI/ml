@@ -41,10 +41,11 @@ class ExportBuilder:
         self.participants.append({"id": user_id, "is_team": is_team, "is_persona": is_persona})
         return self
 
-    def session(self, user_id, results, *, pick_modes=None, changes=None, single=()):
+    def session(self, user_id, results, *, pick_modes=None, changes=None, single=(), lefts=None):
         """results: sıra sırasıyla sonuç kodları (KT, HB, ...). changes: {sıra: [kategori, ...]}.
 
-        AYNI_ sonuçları ve `single` içindeki sıralar tek karttır (iki kombin aynı).
+        AYNI_ sonuçları ve `single` içindeki sıralar tek karttır (iki kombin aynı). lefts: {sıra:
+        soldaki yöntem}; verilmeyen sırada sol kart kuraldır, None boş hücre yazar.
         """
         session_id = len(self.sessions) + 1
         self.sessions.append({"id": session_id, "user_id": user_id,
@@ -56,6 +57,7 @@ class ExportBuilder:
             self.comparisons.append({
                 "id": comparison_id, "session_id": session_id, "sequence_no": sequence_no,
                 "result_key": key, "pick_mode": mode, "single": key.startswith("A") or sequence_no in single,
+                "left": (lefts or {}).get(sequence_no, "kural"),
                 "created_at": T0 + timedelta(minutes=self._clock),
             })
             for order_no, category in enumerate((changes or {}).get(sequence_no, ()), start=1):
@@ -80,7 +82,7 @@ class ExportBuilder:
         tables["comparison_sessions"] = [{**s, "created_at": s["created_at"].isoformat()} for s in self.sessions]
         tables["comparisons"] = [{
             "id": c["id"], "session_id": c["session_id"], "sequence_no": c["sequence_no"],
-            "left_method_id": ids["methods"]["kural"], "rule_outfit": arr([1, 2, 3]),
+            "left_method_id": ids["methods"][c["left"]] if c["left"] else "", "rule_outfit": arr([1, 2, 3]),
             "learned_outfit": arr([3, 1, 2] if c["single"] else [4, 5, 6]), "accessories": arr([]),
             "result_id": result_ids[c["result_key"]],
             "learned_pick_mode_id": ids["learned_pick_modes"][c["pick_mode"]],
@@ -490,7 +492,8 @@ class FakeExportAndReportTests(AnalysisTestCase):
         self.assertEqual(set(report), {"tum_kartlar", "yalnizca_model"})
         for section in report.values():
             self.assertEqual(set(section), {"tercih", "kabul", "degisiklik", "kacinci_cift", "ogrenme_egrisi",
-                                            "kesisme", "dilimler", "haftalar", "tek_kart", "katilimcilar"})
+                                            "kesisme", "dilimler", "haftalar", "tek_kart", "katilimcilar",
+                                            "ogrenen_testi", "isaret_testi", "sol_kart"})
         self.assertGreater(report["tum_kartlar"]["tek_kart"].count, 0)
         self.assertLess(report["yalnizca_model"]["tercih"].total, report["tum_kartlar"]["tercih"].total)
 
@@ -508,6 +511,16 @@ class FakeExportAndReportTests(AnalysisTestCase):
         first = min(c.user_id for c in load_export(directory).comparisons)
         self.assertIn(f"katilimci_{first}_kesisme", summary)
         self.assertTrue((out / "E9-katilimci-egrileri.png").stat().st_size > 10_000)
+        # Pilot protokolü: birincil ölçütün GA ve binom testi, kişi başına test, işaret testi, sol/sağ kontrolü.
+        for metric in ("yalnizca_model,ogrenen_testi_ga_alt", "yalnizca_model,ogrenen_testi_p",
+                       f"yalnizca_model,katilimci_{first}_ogrenen_testi_p", "yalnizca_model,isaret_testi_p",
+                       "tum_kartlar,sol_kart_pay", "tum_kartlar,sol_kart_p"):
+            self.assertIn(metric, summary)
+        text = stdout.getvalue()
+        self.assertIn("%95 GA", text)
+        self.assertIn("%50'ye karşı binom p=", text)
+        self.assertIn("Kişi düzeyi işaret testi", text)
+        self.assertIn("Sol kart seçilme payı", text)
 
     def test_cli_only_persona_reports_just_the_persona(self):
         # M8: persona sonuçları ayrı; sahte veride bir persona hesabı var.
@@ -548,6 +561,236 @@ class FakeExportAndReportTests(AnalysisTestCase):
         self.assertEqual(preference_total("--exclude-team"), only_real)
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             report_main(["--input", str(directory), "--include-team", "--exclude-team"])
+
+
+class StatisticsTests(AnalysisTestCase):
+    """Pilot protokolü (12 Ara): %95 güven aralığı, %50'ye karşı binom testi, işaret testi, sol/sağ kontrolü.
+
+    Beklenen değerler elle hesaplandı; Clopper–Pearson sınırları scipy `binomtest` ile bir kez karşılaştırıldı
+    (scipy bağımlılık değildir, testte kullanılmaz).
+    """
+
+    def num(self, value: float | None) -> float:
+        """Değerin dolu olduğunu denetler; tip denetleyicisi için `float` döndürür."""
+        self.assertIsNotNone(value)
+        assert value is not None
+        return value
+
+    def test_binomial_test_two_sided_exact_p_and_clopper_pearson_interval(self):
+        r = metrics.binomial_test(7, 10)
+        self.assertAlmostEqual(self.num(r.share), 0.7)
+        self.assertAlmostEqual(self.num(r.p_value), 352 / 1024)  # 2 × P(X ≥ 7) = 2 × 176/1024
+        self.assertAlmostEqual(self.num(r.ci_low), 0.347547, places=5)
+        self.assertAlmostEqual(self.num(r.ci_high), 0.933260, places=5)
+        none = metrics.binomial_test(0, 10)
+        self.assertAlmostEqual(self.num(none.p_value), 2 / 1024)
+        self.assertEqual(none.ci_low, 0.0)
+        self.assertAlmostEqual(self.num(none.ci_high), 1 - 0.025 ** (1 / 10), places=6)
+        everyone = metrics.binomial_test(10, 10)
+        self.assertEqual(everyone.ci_high, 1.0)
+        self.assertAlmostEqual(self.num(everyone.ci_low), 0.025 ** (1 / 10), places=6)
+        half = metrics.binomial_test(200, 400)
+        self.assertAlmostEqual(self.num(half.p_value), 1.0)
+        self.assertLess(self.num(half.ci_low), 0.5)
+        self.assertGreater(self.num(half.ci_high), 0.5)
+
+    def test_binomial_test_uses_point_probabilities_for_asymmetric_null(self):
+        # Binom(2, 0,25): P(0)=0,5625, P(1)=0,375, P(2)=0,0625; p = olasılığı gözlenenden büyük olmayanlar.
+        self.assertAlmostEqual(self.num(metrics.binomial_test(1, 2, null_share=0.25).p_value), 0.4375)
+        self.assertAlmostEqual(self.num(metrics.binomial_test(2, 2, null_share=0.25).p_value), 0.0625)
+        wide = metrics.binomial_test(7, 10, confidence=0.99)
+        narrow = metrics.binomial_test(7, 10, confidence=0.90)
+        self.assertLess(self.num(wide.ci_low), self.num(narrow.ci_low))
+        self.assertGreater(self.num(wide.ci_high), self.num(narrow.ci_high))
+
+    def test_binomial_test_without_trials_is_empty_and_bad_input_raises(self):
+        empty = metrics.binomial_test(0, 0)
+        self.assertEqual((empty.share, empty.ci_low, empty.ci_high, empty.p_value), (None, None, None, None))
+        for args, kwargs in (((3, 2), {}), ((-1, 2), {}), ((1.0, 2), {}), ((1, 2), {"null_share": 1.0}),
+                             ((1, 2), {"confidence": 0.0})):
+            with self.subTest(args=args, kwargs=kwargs), self.assertRaises(ValueError):
+                metrics.binomial_test(*args, **kwargs)  # pyright: ignore[reportArgumentType]  (bilerek hatalı girdi)
+
+    def test_learned_share_test_counts_chosen_cards_only(self):
+        # Paydada yalnız kural ve öğrenen seçimleri: HICBIRI, AYNI_ ve TEPKISIZ girmez.
+        builder = ExportBuilder().participant(USER_A).session(USER_A, ["KS", "OS", "OT", "OD", "HB", "HB", "AT", "TP"])
+        r = metrics.learned_share_test(self.load(builder).comparisons)
+        self.assertEqual((r.successes, r.trials), (3, 4))
+        self.assertAlmostEqual(self.num(r.p_value), 10 / 16)
+
+    def test_left_card_share_ignores_method_and_skips_neither_and_single_cards(self):
+        builder = ExportBuilder().participant(USER_A).session(
+            USER_A, ["KT", "OT", "OS", "KS", "HB", "KT", "AT"], single=(6,),
+            lefts={1: "kural", 2: "kural", 3: "ogrenen", 4: "ogrenen", 5: "ogrenen", 6: "kural"})
+        comparisons = self.load(builder).comparisons
+        self.assertEqual([c.left_method for c in comparisons][:4], ["kural", "kural", "ogrenen", "ogrenen"])
+        r = metrics.left_card_share(comparisons)
+        # 1: kural solda seçildi (sol), 2: öğrenen sağda (sağ), 3: öğrenen solda (sol), 4: kural sağda (sağ).
+        self.assertEqual((r.successes, r.trials), (2, 4))
+
+    def test_left_method_may_be_empty(self):
+        builder = ExportBuilder().participant(USER_A).session(USER_A, ["KT", "OT"], lefts={1: None})
+        comparisons = self.load(builder).comparisons
+        self.assertIsNone(comparisons[0].left_method)
+        self.assertEqual(metrics.left_card_share(comparisons).trials, 1)
+
+    def test_participant_tests_and_sign_test_drop_ties(self):
+        users = [f"K{i}" for i in range(1, 6)]
+        builder = ExportBuilder()
+        for user in users:
+            builder.participant(user)
+        builder.session("K1", ["OT", "OT", "OS", "KT"])   # 3/4 öğrenen → üstte
+        builder.session("K2", ["OD"])                     # 1/1 → üstte
+        builder.session("K3", ["KT", "KR"])               # 0/2 → altta
+        builder.session("K4", ["OT", "KT"])               # 1/2 → eşit, sayılmaz
+        builder.session("K5", ["HB", "HB"])               # seçilen kart yok, sayılmaz
+        people = metrics.participants(self.load(builder).comparisons, 10)
+        tests = {p.user_id: p.learned_test for p in people}
+        self.assertEqual((tests["K1"].successes, tests["K1"].trials), (3, 4))
+        self.assertIsNone(tests["K5"].share)
+        sign = metrics.participant_sign_test(people)
+        self.assertEqual((sign.successes, sign.trials), (2, 3))
+        self.assertAlmostEqual(self.num(sign.p_value), 1.0)
+
+    def test_sign_test_five_of_five_gives_protocol_p_value(self):
+        # Pilot protokolü, sınırlılıklar: beşi de aynı yönde olsa kişi düzeyi işaret testinin p'si 0,0625.
+        builder = ExportBuilder()
+        for i in range(1, 6):
+            builder.participant(f"K{i}").session(f"K{i}", ["OT", "OT", "KT"])
+        sign = metrics.participant_sign_test(metrics.participants(self.load(builder).comparisons, 10))
+        self.assertEqual((sign.successes, sign.trials), (5, 5))
+        self.assertAlmostEqual(self.num(sign.p_value), 0.0625)
+
+    def test_sign_test_and_left_control_keep_half_as_null(self):
+        # Eşik ayardan gelse de işaret testinde "üstte" olasılığı 0,5; sol/sağ kontrolü her zaman %50'ye karşı.
+        builder = ExportBuilder()
+        for i in range(1, 6):
+            builder.participant(f"K{i}").session(f"K{i}", ["OT", "OT", "OT", "KT"], lefts={4: "ogrenen"})
+        comparisons = self.load(builder).comparisons
+        people = metrics.participants(comparisons, 10, null_share=0.6)
+        sign = metrics.participant_sign_test(people, null_share=0.6)
+        self.assertEqual((sign.successes, sign.trials, sign.null_share), (5, 5, 0.5))
+        self.assertAlmostEqual(self.num(sign.p_value), 0.0625)
+        self.assertEqual(metrics.participant_sign_test(people, null_share=0.75).trials, 0)  # hepsi tam 3/4
+        left = metrics.left_card_share(comparisons, confidence=0.9)
+        self.assertEqual((left.null_share, left.confidence), (0.5, 0.9))
+        report = build_report(self.load(builder), AnalysisSettings(10, 10, 0.95, 0.9))
+        self.assertEqual(report["tum_kartlar"]["sol_kart"].null_share, 0.5)
+        self.assertEqual(report["tum_kartlar"]["ogrenen_testi"].null_share, 0.9)
+
+    def test_cli_without_preference_decisions_reports_no_data(self):
+        builder = ExportBuilder().participant(USER_A).session(USER_A, ["TP", "BK", "AT"])
+        directory = builder.write(self.tmp / "e")
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            report_main(["--input", str(directory), "--output-dir", str(self.tmp / "out")])
+        self.assertIn("Kişi düzeyi işaret testi: veri yok", stdout.getvalue())
+        self.assertIn("Sol kart seçilme payı (kontrol): veri yok", stdout.getvalue())
+        summary = (self.tmp / "out" / "E9-ozet.csv").read_text(encoding="utf-8")
+        self.assertIn("yalnizca_model,ogrenen_testi_n,0", summary)
+        self.assertIn("yalnizca_model,ogrenen_testi_p,\n", summary)
+        self.assertIn("tum_kartlar,sol_kart_h0_pay,0.5000", summary)
+
+    def test_settings_hold_confidence_and_null_share(self):
+        settings = AnalysisSettings.load()
+        self.assertEqual((settings.confidence_level, settings.null_share), (0.95, 0.5))
+        for name, value in (("confidence_level", 1.0), ("null_share", 0), ("null_share", "0.5"),
+                            ("confidence_level", True), ("null_share", float("nan"))):
+            values = {"window": 10, "bucket_size": 10, "confidence_level": 0.95, "null_share": 0.5, name: value}
+            with self.subTest(name=name, value=value), self.assertRaises(ValueError):
+                AnalysisSettings(**values)
+
+    def test_report_model_only_section_carries_primary_test(self):
+        builder = ExportBuilder().participant(USER_A).session(
+            USER_A, ["OT", "KT", "OT", "OT"], pick_modes={1: "soguk_baslangic", 2: "kesif"})
+        report = build_report(self.load(builder), AnalysisSettings.load())
+        self.assertEqual((report["tum_kartlar"]["ogrenen_testi"].successes,
+                          report["tum_kartlar"]["ogrenen_testi"].trials), (3, 4))
+        primary = report["yalnizca_model"]["ogrenen_testi"]
+        self.assertEqual((primary.successes, primary.trials), (2, 2))
+        self.assertAlmostEqual(self.num(primary.p_value), 0.5)
+
+
+class ThesisTablesTests(AnalysisTestCase):
+    """Tez 6.9: katılımcı tablosu (yaş, dolap), sayılı oranlar, ana grafik ve 10. karar çizgisi."""
+
+    def _c10_with_details(self):
+        builder = (ExportBuilder().participant("K1").participant("K2").participant("K3", is_team=True)
+                   .session("K1", ["OT", "KT", "HB"]).session("K3", ["KT"]))
+        directory = _as_c10(builder.write(self.tmp / "c10"))
+        rows = list(csv.DictReader((directory / "participants.csv").open(encoding="utf-8")))
+        ages = {"K1": "24", "K2": "", "K3": "26"}
+        with (directory / "participants.csv").open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=C10_COLUMNS["participants.csv"])
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({**row, "age_at_start": ages[row["participant_code"]],
+                                 "type": "ekip" if row["participant_code"] == "K3" else "gercek",
+                                 "is_deleted": "true" if row["participant_code"] == "K2" else "false"})
+        # K1: 3 onaylı, 1 silinmiş, 1 taslak (onaylanmamış) parça; K3: 1 onaylı.
+        clothes = [("K1", "a", ""), ("K1", "a", ""), ("K1", "a", ""), ("K1", "a", "d"), ("K1", "", ""),
+                   ("K3", "a", "")]
+        with (directory / "clothes.csv").open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["id", "participant_code", "status_id", "approved_at", "deleted_at"])
+            for i, (code, approved, deleted) in enumerate(clothes, 1):
+                writer.writerow([i, code, 2, "2026-12-13T10:00:00Z" if approved else "",
+                                 "2026-12-14T10:00:00Z" if deleted else ""])
+        return directory
+
+    def test_participant_details_read_age_type_and_approved_undeleted_wardrobe(self):
+        export = load_export(self._c10_with_details(), include_team=False)
+        self.assertEqual([(p.id, p.age, p.type, p.is_deleted, p.wardrobe_size) for p in export.participants],
+                         [("K1", 24, "gercek", False, 3), ("K2", None, "gercek", True, 0)])
+
+    def test_missing_details_do_not_fail_and_leave_cells_empty(self):
+        # Eski dışa aktarma ve testler: yaş sütunu ve clothes.csv yok → hata değil, boş hücre.
+        export = self.load(ExportBuilder().participant(USER_A).session(USER_A, ["OT"]))
+        self.assertEqual([(p.age, p.type, p.wardrobe_size) for p in export.participants], [(None, None, None)])
+
+    def test_participant_rows_skip_accounts_without_comparisons(self):
+        from analysis.report import participant_rows
+        export = load_export(self._c10_with_details(), include_team=False)
+        # K1: 3 karşılaştırma, hepsi tercih kararı (OT, KT, HB); sahte oturumlarda seçilme biçimi model.
+        rows = participant_rows(export)
+        self.assertEqual([row[:5] for row in rows], [("K1", "24", "3", "3", "3")])
+
+    def test_rates_are_written_with_counts_and_turkish_decimals(self):
+        from analysis.report import _p_text, _pct, write_tables
+        self.assertEqual(_pct(26, 42), "%61,9 (26/42)")
+        self.assertEqual(_pct(0, 0), "—")
+        self.assertEqual((_p_text(0.0004), _p_text(0.0342), _p_text(1.0)), ("p < 0,001", "p = 0,034", "p = 1,000"))
+        export = load_export(self._c10_with_details(), include_team=False)
+        path = self.tmp / "tablolar.md"
+        write_tables(build_report(export, AnalysisSettings.load()), export, path, population="test",
+                     source_name="deneme.zip")
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("| K1 | 24 | 3 | 3 | 3 |", text)
+        self.assertIn("| Öğrenen kart | %33,3 (1/3) |", text)
+        self.assertIn("| İkisi de olmaz | %33,3 (1/3) |", text)
+        self.assertIn("Kart seçilen kararlarda öğrenen kartın payı: %50,0 (1/2), %95 GA", text)
+        self.assertNotIn("SAHTE", text)
+
+    def test_learning_curve_marker_is_the_cold_start_limit_from_settings(self):
+        from analysis.report import cold_start_limit
+        settings = json.loads(Path("recommendation/learned_settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(cold_start_limit(), settings["cold_start_limit"])
+        self.assertEqual(cold_start_limit(), 10)
+
+    def test_cli_writes_thesis_tables_and_preference_chart(self):
+        directory = write_fake_export(self.tmp / "f", seed=42)
+        out = self.tmp / "out"
+        with contextlib.redirect_stdout(io.StringIO()):
+            report_main(["--input", str(directory), "--output-dir", str(out), "--exclude-team"])
+        self.assertTrue((out / "E9-tercih-orani.png").stat().st_size > 10_000)
+        text = (out / "E9-tablolar.md").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("> **SAHTE VERİ.**"))
+        for heading in ("## Katılımcılar", "## Tercih oranı · Bütün veri",
+                        "## Tercih oranı · Yalnızca modelin seçtiği kartlar", "## Yönteme göre sonuçlar · Bütün veri",
+                        "## Değişiklik sayısı · Bütün veri"):
+            self.assertIn(heading, text)
+        self.assertRegex(text, r"\| K1 \| \d+ \| \d+ \| \d+ \| \d+ \| \d+ \|")
+        self.assertNotIn("| K7 |", text)  # sahte ekip hesabı --exclude-team ile çıkar
 
 
 if __name__ == "__main__":

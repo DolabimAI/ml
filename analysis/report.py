@@ -5,6 +5,11 @@ raporlanır. Varsayılan ana analizdir: persona hesapları çıkarılır, ekip h
 (katılımcılar ekip üyeleri). `--exclude-team` yalnız gerçek hesapları bırakır; `--only persona`
 yalnız persona hesaplarını raporlar (M8). Her bölümde katılımcı başına tercih ve kesişme de vardır.
 
+Pilot protokolünün birincil ölçütü "yalnızca model" bölümünde öğrenenin seçilenler içindeki payıdır:
+güven aralığı ve %50'ye karşı binom testi toplu ve kişi kişi, ayrıca kişi düzeyinde işaret testi.
+Toplu test aynı kişinin kararlarının birbirine benzediğini hesaba katmaz; tanımlayıcı sunulur.
+Sol/sağ kontrolü: yöntemden bağımsız soldaki kartın seçilme payı.
+
     python -m analysis.report --input <klasör ya da .zip> --output-dir data/analysis
     python -m analysis.report --input <...> --only persona
 """
@@ -19,18 +24,34 @@ from . import metrics
 from .export import ONLY_GROUPS, Export, load_export
 
 SECTIONS = {"tum_kartlar": "Tüm kartlar", "yalnizca_model": "Yalnızca model"}
+_LEARNED_SETTINGS = Path(__file__).resolve().parent.parent / "recommendation" / "learned_settings.json"
+
+
+def cold_start_limit() -> int:
+    """Öğrenme eğrisindeki işaret çizgisi: öğrenen yöntemin soğuk başlangıç sınırı (ayar dosyasından)."""
+    return int(json.loads(_LEARNED_SETTINGS.read_text(encoding="utf-8"))["cold_start_limit"])
 
 
 @dataclass(frozen=True)
 class AnalysisSettings:
     window: int
     bucket_size: int
+    confidence_level: float  # güven aralığı düzeyi (pilot protokolü: %95)
+    null_share: float        # binom testinin karşılaştırdığı pay (pilot protokolü: %50)
 
     def __post_init__(self) -> None:
         for name in ("window", "bucket_size"):
             value = getattr(self, name)
             if type(value) is not int or value < 1:
                 raise ValueError(f"{name} pozitif tam sayı olmalı")
+        for name in ("confidence_level", "null_share"):
+            value = getattr(self, name)
+            if type(value) not in (int, float) or not 0 < value < 1:
+                raise ValueError(f"{name} 0 ile 1 arasında olmalı")
+
+    @property
+    def test_kwargs(self) -> dict[str, float]:
+        return {"null_share": float(self.null_share), "confidence": float(self.confidence_level)}
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> "AnalysisSettings":
@@ -43,6 +64,7 @@ class AnalysisSettings:
 
 def _section(comparisons, settings: AnalysisSettings) -> dict:
     curve = metrics.learning_curve(comparisons, settings.window)
+    people = metrics.participants(comparisons, settings.window, **settings.test_kwargs)
     return {
         "tercih": metrics.preference(comparisons),
         "kabul": metrics.acceptance(comparisons),
@@ -53,7 +75,10 @@ def _section(comparisons, settings: AnalysisSettings) -> dict:
         "dilimler": metrics.preference_by_bucket(comparisons, settings.bucket_size),
         "haftalar": metrics.preference_by_week(comparisons),
         "tek_kart": metrics.single_card_rate(comparisons),
-        "katilimcilar": metrics.participants(comparisons, settings.window),
+        "katilimcilar": people,
+        "ogrenen_testi": metrics.learned_share_test(comparisons, **settings.test_kwargs),
+        "isaret_testi": metrics.participant_sign_test(people, **settings.test_kwargs),
+        "sol_kart": metrics.left_card_share(comparisons, confidence=settings.confidence_level),
     }
 
 
@@ -68,6 +93,18 @@ def _fmt(value) -> str:
     return f"{value:.4f}" if isinstance(value, float) else str(value)
 
 
+def _fmt_p(value) -> str:
+    """p değeri: küçük değerler 0.0000'a yuvarlanmasın diye 4 anlamlı basamak."""
+    return "" if value is None else f"{value:.4g}"
+
+
+def _test_rows(key: str, prefix: str, test: metrics.BinomialResult, success: str) -> list[tuple[str, str, str]]:
+    return [(key, f"{prefix}_n", _fmt(test.trials)), (key, f"{prefix}_{success}", _fmt(test.successes)),
+            (key, f"{prefix}_pay", _fmt(test.share)), (key, f"{prefix}_ga_alt", _fmt(test.ci_low)),
+            (key, f"{prefix}_ga_ust", _fmt(test.ci_high)), (key, f"{prefix}_p", _fmt_p(test.p_value)),
+            (key, f"{prefix}_h0_pay", _fmt(test.null_share)), (key, f"{prefix}_guven", _fmt(test.confidence))]
+
+
 def summary_rows(report: dict[str, dict]) -> list[tuple[str, str, str]]:
     rows = []
     for key, section in report.items():
@@ -75,6 +112,9 @@ def summary_rows(report: dict[str, dict]) -> list[tuple[str, str, str]]:
         rows += [(key, "tercih_toplam", _fmt(p.total))]
         rows += [(key, f"tercih_{k}", _fmt(v)) for k, v in p.rates.items()]
         rows += [(key, "tercih_ogrenen_secilenler_icinde", _fmt(p.learned_share_of_chosen))]
+        rows += _test_rows(key, "ogrenen_testi", section["ogrenen_testi"], "ogrenen")
+        rows += _test_rows(key, "isaret_testi", section["isaret_testi"], "ustte")
+        rows += _test_rows(key, "sol_kart", section["sol_kart"], "sol")
         for method, a in section["kabul"].items():
             rows += [(key, f"kabul_{method}_toplam", _fmt(a.total)),
                      (key, f"kabul_{method}_kabul_orani", _fmt(a.accepted_rate))]
@@ -99,6 +139,7 @@ def summary_rows(report: dict[str, dict]) -> list[tuple[str, str, str]]:
                      (key, f"{prefix}_kural", _fmt(person.preference.rates["kural"])),
                      (key, f"{prefix}_son_pencere_ogrenen", _fmt(person.final_learned_rate)),
                      (key, f"{prefix}_kesisme", _fmt(person.crossover))]
+            rows += _test_rows(key, f"{prefix}_ogrenen_testi", person.learned_test, "ogrenen")
     return rows
 
 
@@ -147,6 +188,13 @@ def plot_learning_curve(report: dict[str, dict], path: Path, *, window: int, is_
                     markeredgewidth=2)
             ax.annotate(f"{text} %{values[-1]:.0f}", (x[-1], values[-1]), xytext=(8, 0),
                         textcoords="offset points", va="center", fontsize=10, color=_INK)
+        cold = cold_start_limit()
+        if x[0] <= cold <= x[-1]:
+            ax.axvline(cold, color=_AXIS, linewidth=1.2, linestyle=":")
+            # Çizim alanının üstünde: veriye ve kesişme yazısına hiç değmez.
+            ax.annotate(f"{cold}. karar: soğuk başlangıç sınırı", (cold, 100), xytext=(0, 5),
+                        textcoords="offset points", ha="center", va="bottom", fontsize=8.5, color=_MUTED,
+                        annotation_clip=False)
         if crossover is not None:
             ax.axvline(crossover, color=_INK_SECONDARY, linewidth=1, linestyle="--")
             # Kesişme sağ yarıdaysa yazı çizginin soluna konur; yoksa grafiğin dışına taşar.
@@ -171,9 +219,11 @@ def plot_learning_curve(report: dict[str, dict], path: Path, *, window: int, is_
              fontsize=14, fontweight="bold", color=_INK)
     fig.text(0.08, 0.88, ("SAHTE VERİ · " if is_fake else "") + f"{people} katılımcı ortalaması, {population}",
              fontsize=10, color=_INK_SECONDARY)
-    fig.text(0.08, 0.04, ("Sahte dışa aktarmadır; gerçek kullanıcı verisi değildir. " if is_fake else "")
-             + "Kalan pay: ikisi de seçilmedi. Sağa doğru katılımcı sayısı azalabilir.",
-             fontsize=8.5, color=_MUTED)
+    fig.text(0.08, 0.015, ("Sahte dışa aktarmadır; gerçek kullanıcı verisi değildir. " if is_fake else "")
+             + "Kalan pay: ikisi de seçilmedi. Sağa doğru katılımcı sayısı azalabilir. Soğuk başlangıç son kararı "
+             "verilmiş kararları sayar;\nbekleyen kararlar da bu sıraya girdiği ve tek sınıflı geçmişte model kurulmadığı "
+             "için model çizgiden biraz sonra devreye girebilir.",
+             fontsize=8.5, color=_MUTED, va="bottom", linespacing=1.4)
     fig.savefig(path, dpi=150, facecolor=_SURFACE)
 
 
@@ -240,6 +290,193 @@ def plot_participant_curves(report: dict[str, dict], path: Path, *, window: int,
     fig.savefig(path, dpi=150, facecolor=_SURFACE)
 
 
+def _pct(part: int, whole: int) -> str:
+    """Tez biçimi: %61,9 (26/42); payda yoksa uzun çizgi."""
+    if not whole:
+        return "—"
+    return f"%{100 * part / whole:.1f}".replace(".", ",") + f" ({part}/{whole})"
+
+
+def _num(value: float | None, digits: int = 2) -> str:
+    return "—" if value is None else f"{value:.{digits}f}".replace(".", ",")
+
+
+def _p_text(value: float) -> str:
+    """Tez biçimi: p < 0,001 ya da p = 0,034."""
+    return "p < 0,001" if value < 0.001 else f"p = {value:.3f}".replace(".", ",")
+
+
+def _test_text(test: metrics.BinomialResult) -> str:
+    if not test.trials:
+        return "—"
+    ci = f"%{100 * test.ci_low:.1f}–%{100 * test.ci_high:.1f}".replace(".", ",")
+    return f"{_pct(test.successes, test.trials)}, %{100 * test.confidence:g} GA {ci}, {_p_text(test.p_value)}"
+
+
+_METHOD_NAMES = {"kural": "Kural kartı", "ogrenen": "Öğrenen kart"}
+
+
+def participant_rows(export: Export) -> list[tuple[str, str, str, str, str, str]]:
+    """Katılımcı tablosu: kod, yaş, dolaptaki parça, karşılaştırma, tercih kararı, modelin seçtiği kart.
+
+    Yalnız en az bir karşılaştırması olan hesaplar; "karşılaştırma" gösterilen bütün kart çiftleridir
+    (tek kart, BEKLIYOR ve TEPKISIZ dahil), "tercih kararı" tercih oranına girenlerdir.
+    """
+    by_user: dict[str, list] = {}
+    for c in export.comparisons:
+        by_user.setdefault(c.user_id, []).append(c)
+    rows = []
+    for person in export.participants:
+        own = by_user.get(person.id, [])
+        if not own:
+            continue
+        decisions = [c for c in own if c.in_preference]
+        rows.append((person.id, "—" if person.age is None else str(person.age),
+                     "—" if person.wardrobe_size is None else str(person.wardrobe_size), str(len(own)),
+                     str(len(decisions)), str(sum(c.pick_mode == "model" for c in decisions))))
+    return rows
+
+
+def write_tables(report: dict[str, dict], export: Export, path: Path, *, population: str,
+                 source_name: str) -> None:
+    """Tezin 6.9 bölümüne aynen girecek tablolar (Markdown). Her oranın yanında sayısı vardır."""
+    lines = []
+    if export.is_fake:
+        lines += ["> **SAHTE VERİ.** Bu tablolar gerçek kullanıcı verisi değildir; tezde kullanılmaz.", ""]
+    lines += [f"# E9 tabloları · {source_name}", "",
+              f"Kapsam: {population}. Toplam {len(export.comparisons)} karşılaştırma (gösterilen kart çifti).", ""]
+    people = participant_rows(export)
+    silent = len(export.participants) - len(people)
+    lines += ["## Katılımcılar", "",
+              "| Katılımcı | Yaş | Dolaptaki parça | Karşılaştırma | Tercih kararı | Modelin seçtiği kart |",
+              "| --- | ---: | ---: | ---: | ---: | ---: |"]
+    lines += [f"| {' | '.join(row)} |" for row in people]
+    lines += ["", "Dolaptaki parça: dışa aktarma anında onaylanmış ve silinmemiş parçalar. Karşılaştırma: gösterilen "
+              "bütün kart çiftleri (tek kart, bekleyen ve tepkisiz dahil). Tercih kararı: tercih oranına girenler. "
+              "Modelin seçtiği kart: öğrenen kartın soğuk başlangıç ya da keşif olmadan modelle seçildiği "
+              "tercih kararları."
+              + (f" Bu kapsamda karşılaştırması olmayan {silent} hesap tabloya alınmadı." if silent else ""), ""]
+    for key, label in (("tum_kartlar", "Bütün veri"), ("yalnizca_model", "Yalnızca modelin seçtiği kartlar")):
+        s = report[key]
+        p = s["tercih"]
+        lines += [f"## Tercih oranı · {label}", "", "| Seçilen | Oran |", "| --- | ---: |",
+                  f"| Kural kartı | {_pct(p.counts['kural'], p.total)} |",
+                  f"| Öğrenen kart | {_pct(p.counts['ogrenen'], p.total)} |",
+                  f"| İkisi de olmaz | {_pct(p.counts['yok'], p.total)} |", "",
+                  f"Kart seçilen kararlarda öğrenen kartın payı: {_test_text(s['ogrenen_testi'])} "
+                  f"(%{100 * s['ogrenen_testi'].null_share:g}'ye karşı iki yönlü kesin binom testi; aynı kişinin "
+                  "kararları bağımsız olmadığı için tanımlayıcıdır).", "",
+                  "| Katılımcı | Tercih kararı | Kural kartı | Öğrenen kart | İkisi de olmaz | Kart seçilenlerde öğrenen |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: |"]
+        for person in s["katilimcilar"]:
+            c, n = person.preference.counts, person.preference.total
+            lines.append(f"| {person.user_id} | {n} | {_pct(c['kural'], n)} | {_pct(c['ogrenen'], n)} | "
+                         f"{_pct(c['yok'], n)} | {_test_text(person.learned_test)} |")
+        sign = s["isaret_testi"]
+        if sign.trials:
+            threshold = s["ogrenen_testi"].null_share
+            lines += ["", f"Öğrenen kartın payı %{100 * threshold:g}'nin üstünde olan katılımcı: {sign.successes}/{sign.trials} "
+                      f"(işaret testi, {_p_text(sign.p_value)})."]
+        lines += ["", f"| Karar aralığı | Tercih kararı | Kural kartı | Öğrenen kart | İkisi de olmaz |",
+                  "| --- | ---: | ---: | ---: | ---: |"]
+        for bucket in s["dilimler"]:
+            c, n = bucket.result.counts, bucket.result.total
+            lines.append(f"| {bucket.start}–{bucket.end} | {n} | {_pct(c['kural'], n)} | {_pct(c['ogrenen'], n)} | "
+                         f"{_pct(c['yok'], n)} |")
+        lines += ["", "Karar aralığı: katılımcının kaçıncı tercih kararı olduğu (her katılımcı kendi sırasıyla).", ""]
+        lines += [f"## Yönteme göre sonuçlar · {label}", "",
+                  "| Seçilen kart | Karar | Temiz kabul | Değişiklikle kabul | Red |", "| --- | ---: | ---: | ---: | ---: |"]
+        for method, a in s["kabul"].items():
+            lines.append(f"| {_METHOD_NAMES[method]} | {a.total} | {_pct(a.counts['temiz'], a.total)} | "
+                         f"{_pct(a.counts['degisiklikle'], a.total)} | {_pct(a.counts['red'], a.total)} |")
+        lines += ["", "Kabul oranına yalnız kartın seçilip son kararın verildiği karşılaştırmalar girer; ikisi de "
+                  "olmaz, tek kart, bekleyen ve tepkisiz kararlar girmez.", ""]
+        lines += [f"## Değişiklik sayısı · {label}", "",
+                  "| Seçilen kart | Kabul edilen | Ortalama değişen ana parça | 0 | 1 | 2 | 3 ve üstü |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+        for method, ch in s["degisiklik"].items():
+            dist = ch.distribution
+            n = ch.accepted_count
+            lines.append(f"| {_METHOD_NAMES[method]} | {n} | {_num(ch.mean)} | {_pct(dist.get(0, 0), n)} | "
+                         f"{_pct(dist.get(1, 0), n)} | {_pct(dist.get(2, 0), n)} | "
+                         f"{_pct(sum(v for k, v in dist.items() if k >= 3), n)} |")
+        pair = s["kacinci_cift"]
+        sessions = sum(pair.distribution.values())
+        lines += ["", "Değişen ana parça: kabulden önce değiştirilen yer sayısı (aynı yer iki kez değişse de 1); "
+                  "aksesuar değişiklikleri sayılmaz.", "",
+                  "| Kabulün geldiği çift | Oturum |", "| --- | ---: |"]
+        lines += [f"| {k}. çift | {_pct(v, sessions)} |" for k, v in sorted(pair.distribution.items())]
+        lines += ["", f"Kabulle biten oturumlarda ortalama {_num(pair.mean)}. çiftte kabul edildi; "
+                  f"{pair.sessions_without_acceptance} oturum kabulsüz bitti.", ""]
+        single, left = s["tek_kart"], s["sol_kart"]
+        lines += [f"Tek kart (iki yöntem aynı kombini seçti): {_pct(single.count, single.total)} kart. "
+                  f"Soldaki kartın seçilme payı (yerleşim kontrolü): {_test_text(left)}.", ""]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def plot_preference(report: dict[str, dict], path: Path, *, is_fake: bool, population: str) -> None:
+    """Ana grafik: kart seçilen kararlarda öğrenen kartın payı; her katılımcı bir nokta, en sağda genel oran.
+
+    İki panel: bütün kartlar ve yalnızca modelin seçtiği kartlar. Çizgiler %95 Clopper–Pearson güven aralığı.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure
+    from matplotlib.ticker import PercentFormatter
+
+    fig = Figure(figsize=(10, 5.6), facecolor=_SURFACE)
+    axes = fig.subplots(1, 2, sharey=True, gridspec_kw={"left": 0.08, "right": 0.98, "top": 0.78,
+                                                         "bottom": 0.2, "wspace": 0.08})
+    for ax, (key, label) in zip(axes, (("tum_kartlar", "Bütün kartlar"),
+                                        ("yalnizca_model", "Yalnızca modelin seçtiği kartlar"))):
+        section = report[key]
+        people = [p for p in section["katilimcilar"] if p.learned_test.trials]
+        total = section["ogrenen_testi"]
+        ax.set_facecolor(_SURFACE)
+        ax.axhline(100 * total.null_share, color=_AXIS, linewidth=1, linestyle="--", zorder=1)
+        names = [p.user_id for p in people] + ["Genel"]
+        tests = [p.learned_test for p in people] + [total]
+        for i, test in enumerate(tests):
+            if not test.trials:
+                continue
+            overall = i == len(tests) - 1
+            color = _LEARNED_COLOR if overall else _MUTED
+            x = i + (0.6 if overall else 0)
+            ax.vlines(x, 100 * test.ci_low, 100 * test.ci_high, color=color, linewidth=2 if overall else 1.2,
+                      alpha=1 if overall else 0.7, zorder=2)
+            ax.plot(x, 100 * test.share, "o", color=color, markersize=10 if overall else 8,
+                    markeredgecolor=_SURFACE, markeredgewidth=2, zorder=3)
+            ax.annotate(f"%{100 * test.share:.0f}\n{test.successes}/{test.trials}", (x, 100 * test.share),
+                        xytext=(9, 0), textcoords="offset points", va="center", fontsize=8.5,
+                        color=_INK if overall else _INK_SECONDARY, fontweight="bold" if overall else "normal")
+        ax.set_xticks([i + (0.6 if i == len(names) - 1 else 0) for i in range(len(names))], names)
+        ax.set_xlim(-0.6, len(names) + 0.3)
+        ax.set_ylim(0, 100)
+        ax.yaxis.set_major_formatter(PercentFormatter(decimals=0))
+        # Başlık, %100'deki bir noktanın etiketine değmesin diye yukarıda.
+        ax.set_title(f"{label} · {total.trials} karar", fontsize=10, color=_INK, loc="left", pad=20)
+        ax.grid(axis="y", color=_GRID, linewidth=0.8)
+        ax.set_axisbelow(True)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.spines["bottom"].set_color(_AXIS)
+        ax.tick_params(colors=_MUTED, length=0)
+    axes[0].set_ylabel("Kart seçilen kararlarda öğrenen kartın payı", color=_INK_SECONDARY)
+    fig.text(0.08, 0.93, "İki karttan biri seçildiğinde öğrenen kart ne sıklıkla seçildi?",
+             fontsize=14, fontweight="bold", color=_INK)
+    fig.text(0.08, 0.88, ("SAHTE VERİ · " if is_fake else "") + f"Katılımcı başına ve genel, {population}",
+             fontsize=10, color=_INK_SECONDARY)
+    test = report["tum_kartlar"]["ogrenen_testi"]
+    fig.text(0.08, 0.05, ("Sahte dışa aktarmadır; gerçek kullanıcı verisi değildir. " if is_fake else "")
+             + "Nokta: öğrenen kartın payı (ikisi de olmaz paydada yok). Dikey çizgi: "
+             f"%{100 * test.confidence:g} Clopper–Pearson güven aralığı.\n"
+             f"Kesikli çizgi: %{100 * test.null_share:g}"
+             + (", iki yöntemin eşit seçildiği düzey" if test.null_share == 0.5 else "")
+             + ". Yalnızca model: öğrenen kartı soğuk başlangıçta ya da keşifte rastgele seçilen kararlar çıkarıldı.",
+             fontsize=8.5, color=_MUTED, linespacing=1.5)
+    fig.savefig(path, dpi=150, facecolor=_SURFACE)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="E9 analiz raporu.")
     parser.add_argument("--input", required=True, help="C10 dışa aktarması: klasör ya da .zip")
@@ -270,10 +507,20 @@ def main(argv: list[str] | None = None) -> None:
                         population=population)
     plot_participant_curves(report, output / "E9-katilimci-egrileri.png", window=settings.window,
                             is_fake=export.is_fake, population=population)
+    plot_preference(report, output / "E9-tercih-orani.png", is_fake=export.is_fake, population=population)
+    write_tables(report, export, output / "E9-tablolar.md", population=population, source_name=Path(args.input).name)
 
     if export.is_fake:
         print("UYARI: SAHTE VERİ. Gerçek kullanıcı verisi değildir.")
     print(f"Kapsam: {population}")
+    threshold = f"%{100 * settings.null_share:g}"
+
+    def interval(test: metrics.BinomialResult) -> str:
+        if not test.trials:
+            return "veri yok"
+        return (f"%{100 * test.share:.1f} ({test.successes}/{test.trials}), %{100 * test.confidence:g} GA "
+                f"%{100 * test.ci_low:.1f}–%{100 * test.ci_high:.1f}, %{100 * test.null_share:g}'ye karşı binom "
+                f"p={test.p_value:.4g}")
     for key, label in SECTIONS.items():
         s = report[key]
         p = s["tercih"]
@@ -293,6 +540,13 @@ def main(argv: list[str] | None = None) -> None:
         single = s["tek_kart"]
         rate = "" if single.rate is None else f"%{100 * single.rate:.1f}"
         print(f"  Tek kart: {rate} ({single.count}/{single.total} kart)")
+        print(f"  Öğrenen, seçilenler içinde: {interval(s['ogrenen_testi'])}"
+              " (toplu; kişi içi bağımlılık hesaba katılmaz, tanımlayıcı)")
+        sign = s["isaret_testi"]
+        sign_text = (f"{sign.successes}/{sign.trials} katılımcıda öğrenen {threshold} üstünde, p={sign.p_value:.4g}"
+                     if sign.trials else "veri yok")
+        print(f"  Kişi düzeyi işaret testi: {sign_text}")
+        print(f"  Sol kart seçilme payı (kontrol): {interval(s['sol_kart'])}")
         print("  Katılımcılar:")
         for person in s["katilimcilar"]:
             last = "" if person.final_learned_rate is None else f"%{100 * person.final_learned_rate:.0f}"
@@ -300,8 +554,12 @@ def main(argv: list[str] | None = None) -> None:
             print(f"    {person.user_id}: {person.decisions} karar, öğrenen %{100 * person.preference.rates['ogrenen']:.1f},"
                   f" kural %{100 * person.preference.rates['kural']:.1f}, son {settings.window} kararda öğrenen {last},"
                   f" kesişme {crossing}")
-    print(f"\nYazıldı: {output / 'E9-ozet.csv'}, {output / 'E9-ogrenme-egrisi.png'}, "
-          f"{output / 'E9-katilimci-egrileri.png'}")
+            print(f"      öğrenen, seçilenler içinde: {interval(person.learned_test)}")
+    print("\nKatılımcılar (tez tablosu): kod, yaş, dolaptaki parça, karşılaştırma, tercih kararı, modelin seçtiği kart")
+    for row in participant_rows(export):
+        print("  " + " | ".join(row))
+    print(f"\nYazıldı: {output / 'E9-ozet.csv'}, {output / 'E9-tablolar.md'}, {output / 'E9-tercih-orani.png'}, "
+          f"{output / 'E9-ogrenme-egrisi.png'}, {output / 'E9-katilimci-egrileri.png'}")
 
 
 if __name__ == "__main__":

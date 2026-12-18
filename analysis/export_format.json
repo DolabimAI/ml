@@ -22,5 +22,12 @@
       "id": "id", "value": "value", "result_key": "result_key", "selected": "selected",
       "acceptance": "acceptance", "in_preference_analysis": "in_preference_analysis",
       "in_acceptance_analysis": "in_acceptance_analysis"}}
+  },
+  "_details_note": "İsteğe bağlı: tezdeki katılımcı tablosu için yaş ve dolaptaki onaylı, silinmemiş parça sayısı. Dosya ya da sütun yoksa hata verilmez, hücre boş kalır. C10 (api #19) bu sütunları yazıyor.",
+  "details": {
+    "participants": {"file": "participants.csv", "columns": {
+      "id": "participant_code", "age": "age_at_start", "type": "type", "is_deleted": "is_deleted"}},
+    "clothes": {"file": "clothes.csv", "columns": {
+      "user_id": "participant_code", "approved_at": "approved_at", "deleted_at": "deleted_at"}}
   }
 }
