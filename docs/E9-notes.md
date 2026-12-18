@@ -63,9 +63,16 @@ flowchart LR
 
 C10 bunlardan fazla sütun yazıyor (ör. `age_at_start`, `type`, `is_deleted`, oturumda il, ilçe,
 vakit, hava); okuyucu fazla sütunu yok sayar, eksik sütunda dosya ve sütun adıyla hata verir.
-`clothes`, `model_predictions`, `label_changes` ve `subtypes`, `colors`, `tones`, `label_fields`,
+`model_predictions`, `label_changes` ve `subtypes`, `colors`, `tones`, `label_fields`,
 `label_change_stages` zip'te var, ama beş ölçütün hiçbiri bunları kullanmıyor; okunmuyorlar
 (model doğruluğu analizi çalışmadan sonra ayrı yapılacak).
+
+Tezin katılımcı tablosu için iki ayrıntı **isteğe bağlı** okunur (`export_format.json` → `details`):
+`participants.csv`'den `age_at_start`, `type`, `is_deleted`; `clothes.csv`'den `participant_code`,
+`approved_at`, `deleted_at`. Dolaptaki parça sayısı, dışa aktarma anında `approved_at` dolu ve
+`deleted_at` boş satırlardır (durum id'si dışa aktarılmadığı için zaman damgalarına bakılır; seçilen
+yorum). Dosya ya da sütun yoksa hata verilmez, hücre boş kalır; böylece eski dışa aktarmalar okunmaya
+devam eder.
 
 ## Ölçütler
 
@@ -124,7 +131,7 @@ Sahte veride çıkan sayılar yalnız kodun çalıştığını gösterir; hiçbi
 
 ## Doğrulama
 
-Bütün paket: **396 test geçti, 1 atlandı.** Bunların **50'si E9** testidir; beklenen değerler
+Bütün paket: **402 test geçti, 1 atlandı.** Bunların **56'sı E9** testidir; beklenen değerler
 elle hesaplanmış küçük dışa aktarmalardır.
 
 | Alan | Doğrulanan davranış |
@@ -133,6 +140,7 @@ elle hesaplanmış küçük dışa aktarmalardır.
 | C10 biçimi (M9) | Eşlemenin okuduğu her sütun C10'un yazacağı sütunlar içinde; C10 sırasıyla ve fazla sütunlarla yazılmış zip (alt klasörde, okunmayan dosyalarla) okunuyor; K-kodlarıyla ekip ve persona ayrılıyor; bilinmeyen katılımcı ve bilinmeyen oturum hata veriyor; sahte veri K1–K7 kullanıyor |
 | Ekip ve persona hesapları | Varsayılan olarak çıkıyor; her biri ayrı ayrı istenince dahil |
 | Tercih | `_SECILDI` ve HICBIRI giriyor; AYNI_, TEPKISIZ, BEKLIYOR girmiyor |
+| Tez tabloları | Yaş, tür ve onaylı ve silinmemiş parça sayısı okunuyor; ayrıntı yoksa hata değil boş hücre; karşılaştırması olmayan hesap tabloya girmiyor; oranlar "%61,9 (26/42)" biçiminde, p değeri "p < 0,001"; öğrenme eğrisindeki çizgi soğuk başlangıç ayarından; komut tablolar ve ana grafiği yazıyor |
 | T-45 | HICBIRI kabul oranında yok; liste tablosu aksini söylese de |
 | Değişiklik | Aksesuar ve red sayılmıyor; aynı parçanın iki kez değişmesi bir parça, iki değiştirme |
 | Kaçıncı çift | HB, HB, OT → 3; kabulsüz oturumlar ayrı |

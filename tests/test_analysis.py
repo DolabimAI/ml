@@ -711,5 +711,87 @@ class StatisticsTests(AnalysisTestCase):
         self.assertAlmostEqual(self.num(primary.p_value), 0.5)
 
 
+class ThesisTablesTests(AnalysisTestCase):
+    """Tez 6.9: katılımcı tablosu (yaş, dolap), sayılı oranlar, ana grafik ve 10. karar çizgisi."""
+
+    def _c10_with_details(self):
+        builder = (ExportBuilder().participant("K1").participant("K2").participant("K3", is_team=True)
+                   .session("K1", ["OT", "KT", "HB"]).session("K3", ["KT"]))
+        directory = _as_c10(builder.write(self.tmp / "c10"))
+        rows = list(csv.DictReader((directory / "participants.csv").open(encoding="utf-8")))
+        ages = {"K1": "24", "K2": "", "K3": "26"}
+        with (directory / "participants.csv").open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=C10_COLUMNS["participants.csv"])
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({**row, "age_at_start": ages[row["participant_code"]],
+                                 "type": "ekip" if row["participant_code"] == "K3" else "gercek",
+                                 "is_deleted": "true" if row["participant_code"] == "K2" else "false"})
+        # K1: 3 onaylı, 1 silinmiş, 1 taslak (onaylanmamış) parça; K3: 1 onaylı.
+        clothes = [("K1", "a", ""), ("K1", "a", ""), ("K1", "a", ""), ("K1", "a", "d"), ("K1", "", ""),
+                   ("K3", "a", "")]
+        with (directory / "clothes.csv").open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["id", "participant_code", "status_id", "approved_at", "deleted_at"])
+            for i, (code, approved, deleted) in enumerate(clothes, 1):
+                writer.writerow([i, code, 2, "2026-12-13T10:00:00Z" if approved else "",
+                                 "2026-12-14T10:00:00Z" if deleted else ""])
+        return directory
+
+    def test_participant_details_read_age_type_and_approved_undeleted_wardrobe(self):
+        export = load_export(self._c10_with_details(), include_team=False)
+        self.assertEqual([(p.id, p.age, p.type, p.is_deleted, p.wardrobe_size) for p in export.participants],
+                         [("K1", 24, "gercek", False, 3), ("K2", None, "gercek", True, 0)])
+
+    def test_missing_details_do_not_fail_and_leave_cells_empty(self):
+        # Eski dışa aktarma ve testler: yaş sütunu ve clothes.csv yok → hata değil, boş hücre.
+        export = self.load(ExportBuilder().participant(USER_A).session(USER_A, ["OT"]))
+        self.assertEqual([(p.age, p.type, p.wardrobe_size) for p in export.participants], [(None, None, None)])
+
+    def test_participant_rows_skip_accounts_without_comparisons(self):
+        from analysis.report import participant_rows
+        export = load_export(self._c10_with_details(), include_team=False)
+        # K1: 3 karşılaştırma, hepsi tercih kararı (OT, KT, HB); sahte oturumlarda seçilme biçimi model.
+        rows = participant_rows(export)
+        self.assertEqual([row[:5] for row in rows], [("K1", "24", "3", "3", "3")])
+
+    def test_rates_are_written_with_counts_and_turkish_decimals(self):
+        from analysis.report import _p_text, _pct, write_tables
+        self.assertEqual(_pct(26, 42), "%61,9 (26/42)")
+        self.assertEqual(_pct(0, 0), "—")
+        self.assertEqual((_p_text(0.0004), _p_text(0.0342), _p_text(1.0)), ("p < 0,001", "p = 0,034", "p = 1,000"))
+        export = load_export(self._c10_with_details(), include_team=False)
+        path = self.tmp / "tablolar.md"
+        write_tables(build_report(export, AnalysisSettings.load()), export, path, population="test",
+                     source_name="deneme.zip")
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("| K1 | 24 | 3 | 3 | 3 |", text)
+        self.assertIn("| Öğrenen kart | %33,3 (1/3) |", text)
+        self.assertIn("| İkisi de olmaz | %33,3 (1/3) |", text)
+        self.assertIn("Kart seçilen kararlarda öğrenen kartın payı: %50,0 (1/2), %95 GA", text)
+        self.assertNotIn("SAHTE", text)
+
+    def test_learning_curve_marker_is_the_cold_start_limit_from_settings(self):
+        from analysis.report import cold_start_limit
+        settings = json.loads(Path("recommendation/learned_settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(cold_start_limit(), settings["cold_start_limit"])
+        self.assertEqual(cold_start_limit(), 10)
+
+    def test_cli_writes_thesis_tables_and_preference_chart(self):
+        directory = write_fake_export(self.tmp / "f", seed=42)
+        out = self.tmp / "out"
+        with contextlib.redirect_stdout(io.StringIO()):
+            report_main(["--input", str(directory), "--output-dir", str(out), "--exclude-team"])
+        self.assertTrue((out / "E9-tercih-orani.png").stat().st_size > 10_000)
+        text = (out / "E9-tablolar.md").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("> **SAHTE VERİ.**"))
+        for heading in ("## Katılımcılar", "## Tercih oranı · Bütün veri",
+                        "## Tercih oranı · Yalnızca modelin seçtiği kartlar", "## Yönteme göre sonuçlar · Bütün veri",
+                        "## Değişiklik sayısı · Bütün veri"):
+            self.assertIn(heading, text)
+        self.assertRegex(text, r"\| K1 \| \d+ \| \d+ \| \d+ \| \d+ \| \d+ \|")
+        self.assertNotIn("| K7 |", text)  # sahte ekip hesabı --exclude-team ile çıkar
+
+
 if __name__ == "__main__":
     unittest.main()

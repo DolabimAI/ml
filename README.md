@@ -378,11 +378,16 @@ kesişme noktası da çıkar. Pilot izlemesi için tek kart oranı da raporlanı
 Pilot protokolüne göre öğrenenin seçilenler içindeki payı için %95 güven aralığı (Clopper–Pearson) ve
 %50'ye karşı binom testi (toplu ve kişi kişi), kişi düzeyinde işaret testi ve sol/sağ kontrolü
 (soldaki kartın seçilme payı) da hesaplanır; birincil ölçüt "yalnızca model" bölümündedir.
-Şu an iskelettir ve **yalnız sahte veriyle** denenmiştir.
+Tez için ayrıca `E9-tablolar.md` (6.9'a girecek tablolar: katılımcılar, tercih oranı, yönteme göre
+sonuç, değişiklik sayısı, kaçıncı çiftte kabul; her oran sayısıyla, ör. "%61,9 (26/42)") ve
+`E9-tercih-orani.png` (ana grafik: her katılımcı bir nokta, yanında genel oran ve %95 GA, bütün kartlar
+ve yalnızca model yan yana) yazılır. Öğrenme eğrisinde soğuk başlangıç sınırı (`learned_settings.json`,
+10. karar) noktalı çizgiyle işaretlidir. Katılımcı tablosundaki yaş (`age_at_start`) ve dolaptaki parça
+sayısı (`clothes.csv`: onaylı ve silinmemiş) isteğe bağlı okunur; yoksa hücre boş kalır.
 
 ```bash
 python -m analysis.fake                                         # SAHTE dışa aktarma → data/analysis/sahte_export
-python -m analysis.report --input data/analysis/sahte_export    # özet CSV + iki grafik → data/analysis/
+python -m analysis.report --input data/analysis/sahte_export    # özet CSV, tez tabloları, üç grafik → data/analysis/
 python -m analysis.report --input data/analysis/sahte_export --only persona   # M8: yalnız persona hesapları
 ```
 

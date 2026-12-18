@@ -145,14 +145,28 @@ def write_fake_export(directory: str | Path, *, seed: int = 42) -> Path:
                 "created_at": c["created_at"].isoformat(),
             })
 
+    # Katılımcı tablosu ayrıntıları (yaş, dolap) ayrı üreteçle: tohum 42'nin geri kalan sahte verisi değişmesin.
+    details_rng = random.Random(seed + 1)
+    tables["clothes"] = []
+    for person in participants:
+        person.update(age=details_rng.randint(21, 27), type="persona" if person["is_persona"]
+                      else "ekip" if person["is_team"] else "gercek", is_deleted=False)
+        for _ in range(details_rng.randint(15, 35)):
+            deleted = details_rng.random() < 0.1
+            tables["clothes"].append({"user_id": person["id"], "approved_at": START.isoformat(),
+                                      "deleted_at": START.isoformat() if deleted else None})
+
     for name, rows in tables.items():
-        table = fmt.files[name]
+        table = fmt.files[name] if name in fmt.files else fmt.details[name]
+        columns = dict(table.columns)
+        if name in fmt.details and name in fmt.files:  # aynı dosyanın isteğe bağlı sütunları (participants)
+            columns.update(fmt.details[name].columns)
         with (directory / table.file).open("w", encoding="utf-8", newline="") as handle:
             writer = csv.writer(handle)
-            writer.writerow(list(table.columns.values()))
+            writer.writerow(list(columns.values()))
             for row in rows:
                 writer.writerow([("true" if v else "false") if isinstance(v, bool) else ("" if v is None else v)
-                                 for v in (row.get(internal) for internal in table.columns)])
+                                 for v in (row.get(internal) for internal in columns)])
     (directory / FAKE_MARKER).write_text(
         "Bu klasördeki CSV'ler SAHTEDİR (analysis.fake, tohum "
         f"{seed}). Gerçek kullanıcı verisi değildir; tezde sonuç olarak kullanılmaz.\n", encoding="utf-8")

@@ -10,7 +10,7 @@ import csv
 import io
 import json
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -28,12 +28,17 @@ class TableFormat:
 @dataclass(frozen=True)
 class ExportFormat:
     files: dict[str, TableFormat]
+    details: dict[str, TableFormat] = field(default_factory=dict)  # isteğe bağlı: katılımcı tablosu
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> "ExportFormat":
         source = Path(path) if path is not None else Path(__file__).with_name("export_format.json")
         data = json.loads(source.read_text(encoding="utf-8"))
-        return cls({name: TableFormat(spec["file"], dict(spec["columns"])) for name, spec in data["files"].items()})
+
+        def tables(section: dict) -> dict[str, TableFormat]:
+            return {name: TableFormat(spec["file"], dict(spec["columns"])) for name, spec in section.items()}
+
+        return cls(tables(data["files"]), tables(data.get("details", {})))
 
 
 @dataclass(frozen=True)
@@ -57,11 +62,22 @@ class Comparison:
 
 
 @dataclass(frozen=True)
+class Participant:
+    """Tezdeki katılımcı tablosu için; bilgi dışa aktarmada yoksa None."""
+    id: str                     # katılımcı kodu (K1, K2…)
+    age: int | None             # çalışmaya başlarken yaş (age_at_start)
+    type: str | None            # C10 türü: gercek, ekip, persona
+    is_deleted: bool | None     # hesabını silmiş mi
+    wardrobe_size: int | None   # onaylanmış ve silinmemiş parça sayısı
+
+
+@dataclass(frozen=True)
 class Export:
     comparisons: tuple[Comparison, ...]  # katılımcı, zaman ve id sırasıyla
     team_user_ids: frozenset[str]
     persona_user_ids: frozenset[str]
     is_fake: bool
+    participants: tuple[Participant, ...] = ()  # analize alınan hesaplar, kod sırasıyla
 
 
 def _bool(value: str, where: str) -> bool:
@@ -110,6 +126,46 @@ class _Source:
         if not target.exists():
             raise ValueError(f"Dışa aktarmada {file} yok")
         return target.read_text(encoding="utf-8-sig")
+
+
+def _optional_rows(source: _Source, table: TableFormat) -> list[dict[str, str]] | None:
+    """Ayrıntı tablosu: dosya ya da sütunlardan biri yoksa None (hata değil)."""
+    if not source.exists(table.file):
+        return None
+    reader = csv.DictReader(io.StringIO(source.text(table.file)))
+    if any(column not in (reader.fieldnames or ()) for column in table.columns.values()):
+        return None
+    return [{internal: row[column] for internal, column in table.columns.items()} for row in reader]
+
+
+def _code_key(code: str) -> tuple:
+    """K2 < K10: katılımcı kodlarının doğal sırası."""
+    prefix = code.rstrip("0123456789")
+    digits = code[len(prefix):]
+    return (prefix, int(digits) if digits else -1, code)
+
+
+def _participant_details(source: _Source, fmt: ExportFormat, kept: list[str]) -> tuple[Participant, ...]:
+    people = _optional_rows(source, fmt.details["participants"]) if "participants" in fmt.details else None
+    clothes = _optional_rows(source, fmt.details["clothes"]) if "clothes" in fmt.details else None
+    by_id = {row["id"]: row for row in people or ()}
+    sizes: dict[str, int] | None = None
+    if clothes is not None:
+        sizes = {}
+        for row in clothes:
+            if _optional(row["approved_at"]) is not None and _optional(row["deleted_at"]) is None:
+                sizes[row["user_id"]] = sizes.get(row["user_id"], 0) + 1
+    result = []
+    for code in sorted(kept, key=_code_key):
+        row = by_id.get(code)
+        age = _optional(row["age"]) if row is not None else None
+        result.append(Participant(
+            id=code, age=int(age) if age is not None else None,
+            type=_optional(row["type"]) if row is not None else None,
+            is_deleted=(_bool(row["is_deleted"], "participants.is_deleted")
+                        if row is not None and _optional(row["is_deleted"]) is not None else None),
+            wardrobe_size=sizes.get(code, 0) if sizes is not None else None))
+    return tuple(result)
 
 
 def _rows(source: _Source, table: TableFormat) -> list[dict[str, str]]:
@@ -198,4 +254,6 @@ def load_export(path: str | Path, *, include_team: bool = True, include_persona:
             left_method=lookup["methods"][int(left)]["value"] if left is not None else None,
         ))
     comparisons.sort(key=lambda c: (c.user_id, c.created_at, c.id))
-    return Export(tuple(comparisons), team, persona, source.exists(FAKE_MARKER))
+    kept = [code for code in known if not skipped(code)]
+    return Export(tuple(comparisons), team, persona, source.exists(FAKE_MARKER),
+                  _participant_details(source, fmt, kept))
